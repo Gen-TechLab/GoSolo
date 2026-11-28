@@ -7,7 +7,7 @@ TRIP_TYPES = ["plażowy", "aktywny", "miejski"]
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def validate_offer(form):
+def validate_offer(form, require_future=True):
     """Return (data, errors). If errors is empty, data is safe to save."""
     errors = []
 
@@ -25,9 +25,18 @@ def validate_offer(form):
     if not destination:
         errors.append("Kierunek (Dokąd) jest wymagany.")
 
+    parsed_start = None
+    parsed_end = None
+
     try:
-        if date.fromisoformat(end_date) < date.fromisoformat(start_date):
-            errors.append("Data powrotu nie może być wcześniejsza niż data wyjazdu.")
+        parsed_start = date.fromisoformat(start_date)
+        parsed_end = date.fromisoformat(end_date)
+
+        if require_future and parsed_start <= date.today():
+            errors.append("Data wyjazdu nowej oferty musi przypadać najwcześniej od jutra.")
+
+        if parsed_end <= parsed_start:
+            errors.append("Data powrotu musi być późniejsza niż data wyjazdu.")
     except ValueError:
         errors.append("Podaj poprawne daty wyjazdu i powrotu.")
 
@@ -41,9 +50,9 @@ def validate_offer(form):
     try:
         seats = int(seats)
         if seats < 1:
-            errors.append("Limit miejsc musi wynosić co najmniej 1.")
+            errors.append("Liczba miejsc musi wynosić co najmniej 1.")
     except ValueError:
-        errors.append("Limit miejsc musi być liczbą całkowitą.")
+        errors.append("Liczba miejsc musi być liczbą całkowitą.")
 
     if trip_type not in TRIP_TYPES:
         errors.append("Wybierz typ wyjazdu: plażowy, aktywny lub miejski.")
@@ -58,6 +67,37 @@ def validate_offer(form):
         "trip_type": trip_type,
     }
     return data, errors
+
+def validate_search_dates(date_from: str, date_to: str) -> list[str]:
+    """Validate optional catalog search dates (no past dates allowed)."""
+    errors = []
+    today = date.today()
+    d_from = None
+    d_to = None
+
+    date_from = (date_from or "").strip()
+    date_to = (date_to or "").strip()
+
+    if date_from:
+        try:
+            d_from = date.fromisoformat(date_from)
+            if d_from < today:
+                errors.append("Data wyjazdu w wyszukiwarce nie może być z przeszłości.")
+        except ValueError:
+            errors.append("Nieprawidłowy format daty wyjazdu.")
+
+    if date_to:
+        try:
+            d_to = date.fromisoformat(date_to)
+            if d_to < today:
+                errors.append("Data powrotu w wyszukiwarce nie może być z przeszłości.")
+        except ValueError:
+            errors.append("Nieprawidłowy format daty powrotu.")
+
+    if d_from and d_to and d_to <= d_from:
+        errors.append("Data powrotu musi być późniejsza niż data wyjazdu.")
+
+    return errors
 
 
 def validate_registration(form):

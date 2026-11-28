@@ -1,9 +1,9 @@
 from src import db
-from src.validation import validate_offer, validate_registration
+from src.validation import validate_offer, validate_registration, validate_search_dates
 
 GOOD = {
     "origin": "Warszawa",
-    "destination": "Grecja - Kreta",
+    "destination": "Kreta",
     "start_date": "2027-08-01",
     "end_date": "2027-08-08",
     "price": "3200",
@@ -29,7 +29,7 @@ def _register_and_login_client(client, email="klient@example.com", password="Pas
 # US01 - catalog
 def test_catalog_shows_offers_from_db(client):
     page = client.get("/").get_data(as_text=True)
-    assert "Chorwacja - Split" in page
+    assert "Split" in page
     assert "plażowy" in page
 
 
@@ -96,7 +96,7 @@ def test_registration_password_rules():
 # US03 - manage offers
 def test_add_offer(agent):
     agent.post("/admin/new", data=GOOD)
-    assert any(o["destination"] == "Grecja - Kreta" for o in db.list_offers())
+    assert any(o["destination"] == "Kreta" for o in db.list_offers())
 
 
 def test_invalid_offer_is_not_saved(agent):
@@ -128,7 +128,7 @@ def test_validation_rules():
 def test_catalog_combines_filters(client):
     response = client.get("/", query_string={
         "origin": "krakow",
-        "destination": "WLOCHY",
+        "destination": "Rzym",
         "start": "2027-04-01",
         "end": "2027-04-30",
         "max_price": "2100",
@@ -136,9 +136,9 @@ def test_catalog_combines_filters(client):
     })
     page = response.get_data(as_text=True)
     catalog_part = page.split('id="catalog-title"', 1)[1]
-    assert "Kraków → Włochy - Rzym" in catalog_part
-    assert "Warszawa → Chorwacja - Split" not in catalog_part
-    assert "Katowice → Słowacja - Tatry" not in catalog_part
+    assert "Kraków → Rzym" in catalog_part
+    assert "Warszawa → Split" not in catalog_part
+    assert "Katowice → Tatry" not in catalog_part
 
 
 def test_reservation_enforces_capacity_and_calculates_total(client):
@@ -150,7 +150,7 @@ def test_reservation_enforces_capacity_and_calculates_total(client):
     assert "58000,00 zł" in response.get_data(as_text=True)
     assert client.post(path, data={"participants": 1}).status_code == 400
     assert len(db.list_reservations()) == 1
-    assert "Warszawa → Chorwacja - Split" not in client.get("/?available=1").get_data(as_text=True)
+    assert "Warszawa → Split" not in client.get("/?available=1").get_data(as_text=True)
 
 
 def test_cancellation_releases_seats_once(agent):
@@ -177,3 +177,20 @@ def test_payment_status_persists(agent):
     assert db.list_reservations()[0]["payment_status"] == "deposit"
     page = agent.get("/admin").get_data(as_text=True)
     assert 'value="deposit" selected' in page
+
+def test_same_day_departure_and_return_rejected():
+    assert validate_offer({**GOOD, "start_date": "2027-08-01", "end_date": "2027-08-01"})[1]
+    assert validate_search_dates("2027-08-01", "2027-08-01")
+
+
+def test_new_offer_rejects_today_and_past_start_date(agent):
+    assert validate_offer({**GOOD, "start_date": "2020-01-01", "end_date": "2020-01-05"})[1]
+    r = agent.post("/admin/new", data={**GOOD, "start_date": "2020-01-01", "end_date": "2020-01-05"})
+    assert r.status_code == 200 or r.status_code == 400
+    assert any(o["destination"] == "Kreta" for o in db.list_offers()) is False
+
+
+def test_catalog_rejects_past_search_date(client):
+    r = client.get("/", query_string={"start": "2020-01-01"})
+    assert r.status_code == 400
+    assert "przeszłości" in r.get_data(as_text=True)

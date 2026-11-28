@@ -1,7 +1,7 @@
 """GoSolo Flask app. Run with `python -m src.app`."""
 import os
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from pathlib import Path
@@ -11,7 +11,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
-from .validation import TRIP_TYPES, validate_offer, validate_registration
+from .validation import TRIP_TYPES, validate_offer, validate_registration, validate_search_dates
 
 app = Flask(__name__, root_path=str(Path(__file__).resolve().parent))
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-me")
@@ -54,21 +54,23 @@ def catalog():
     start = filters.get("start", "")
     end = filters.get("end", "")
     max_price = filters.get("max_price", "").strip()
+    date_errors = validate_search_dates(start, end)
     try:
         start = date.fromisoformat(start).isoformat() if start else ""
         end = date.fromisoformat(end).isoformat() if end else ""
         price = Decimal(max_price) if max_price else None
-        if (start and end and start > end) or (
+        if date_errors or (
             price is not None and (not price.is_finite() or price < 0)
         ):
             raise ValueError
     except (ValueError, InvalidOperation):
+        err_msg = date_errors[0] if date_errors else "Podaj prawidłowy zakres dat i cenę."
         return render_template(
             "catalog.html",
             offers=[],
             popular=db.popular_offers(3),
             filters=filters,
-            error="Podaj prawidłowy zakres dat i cenę.",
+            error=err_msg,
         ), 400
 
     offers = [
@@ -234,7 +236,7 @@ def payment_status(reservation_id):
 def new_offer():
     data, errors = {"origin": "Warszawa"}, []
     if request.method == "POST":
-        data, errors = validate_offer(request.form)
+        data, errors = validate_offer(request.form, require_future=True)
         if not errors:
             db.add_offer(data)
             flash("Dodano ofertę.")
@@ -251,7 +253,7 @@ def edit_offer(offer_id):
         abort(404)
     data, errors = dict(offer), []
     if request.method == "POST":
-        data, errors = validate_offer(request.form)
+        data, errors = validate_offer(request.form, require_future=False)
         if not errors and db.update_offer(offer_id, data):
             flash("Zapisano zmiany.")
             return redirect(url_for("admin"))
@@ -271,6 +273,14 @@ def delete_offer(offer_id):
     else:
         flash("Nie można usunąć oferty powiązanej z rezerwacjami.")
     return redirect(url_for("admin"))
+
+@app.context_processor
+def inject_dates():
+    today = date.today()
+    return {
+        "today_iso": today.isoformat(),
+        "tomorrow_iso": (today + timedelta(days=1)).isoformat(),
+    }
 
 
 if __name__ == "__main__":

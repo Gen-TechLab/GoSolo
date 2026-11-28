@@ -8,18 +8,20 @@
     <input name="origin" placeholder="np. Warszawa" value="{{ offer.origin or '' }}" required>
   </label>
   <label>Dokąd (kierunek)
-    <input name="destination" placeholder="np. Chorwacja - Split" value="{{ offer.destination or '' }}" required>
+    <input name="destination" placeholder="np. Split" value="{{ offer.destination or '' }}" required>
   </label>
   <label>Data wyjazdu
     <input class="smart-date" type="{{ 'date' if offer.start_date else 'text' }}"
-           name="start_date" placeholder="Wybierz datę" value="{{ offer.start_date or '' }}" required>
+           name="start_date" {% if not offer.id %}min="{{ tomorrow_iso }}"{% endif %}
+           placeholder="Wybierz datę" value="{{ offer.start_date or '' }}" required>
   </label>
   <label>Data powrotu
     <input class="smart-date" type="{{ 'date' if offer.end_date else 'text' }}"
-           name="end_date" placeholder="Wybierz datę" value="{{ offer.end_date or '' }}" required>
+           name="end_date" {% if not offer.id %}min="{{ tomorrow_iso }}"{% endif %}
+           placeholder="Wybierz datę" value="{{ offer.end_date or '' }}" required>
   </label>
   <label>Cena za osobę (zł)
-    <input type="number" name="price" min="0.01" step="0.01" value="{{ offer.price or '' }}" required>
+    <input class="price-step-500" type="number" name="price" min="0" step="any" value="{{ offer.price or '' }}" required>
   </label>
   <label>Limit miejsc
     <input type="number" name="seats" min="1" step="1" value="{{ offer.seats or '' }}" required>

@@ -6,7 +6,7 @@
   <title>{% block title %}GoSolo{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<>
   <header class="site-header">
     <div class="header-inner">
       <a class="logo" href="{{ url_for('catalog') }}">GoSolo</a>
@@ -60,6 +60,116 @@
         if (!el.value) {
           el.type = "text";
         }
+      });
+    });
+
+    function addDaysIso(isoDateStr, days) {
+      const parts = isoDateStr.split("-");
+      if (parts.length !== 3) return "";
+      const dt = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+      if (Number.isNaN(dt.getTime())) return "";
+      dt.setUTCDate(dt.getUTCDate() + days);
+      return dt.toISOString().slice(0, 10);
+    }
+
+    function bindReturnMinDate(startName, endName) {
+      const startEl = document.querySelector(`input[name="${startName}"]`);
+      const endEl = document.querySelector(`input[name="${endName}"]`);
+      if (!startEl || !endEl) return;
+
+      const syncEndMin = () => {
+        if (!startEl.value) {
+          endEl.removeAttribute("min");
+          return;
+        }
+        const minReturn = addDaysIso(startEl.value, 1);
+        if (!minReturn) return;
+        endEl.min = minReturn;
+        if (endEl.value && endEl.value <= startEl.value) {
+          endEl.value = minReturn;
+        }
+      };
+
+      startEl.addEventListener("change", syncEndMin);
+      startEl.addEventListener("input", syncEndMin);
+      syncEndMin();
+    }
+
+    bindReturnMinDate("start", "end");
+    bindReturnMinDate("start_date", "end_date");
+
+    document.querySelectorAll(".price-step-500").forEach((input) => {
+      const step = 500;
+      const minVal = input.min !== "" ? parseFloat(input.min) : 0;
+      let prevVal = input.value !== "" ? parseFloat(input.value) : null;
+      let lastKeyWasArrow = false;
+
+      const normalizeValue = (val) => Math.max(minVal, val);
+
+      input.addEventListener("focus", () => {
+        prevVal = input.value !== "" ? parseFloat(input.value) : null;
+      });
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") {
+          lastKeyWasArrow = false;
+          return;
+        }
+        e.preventDefault();
+        lastKeyWasArrow = true;
+        const raw = parseFloat(input.value);
+        const base = input.value === "" || Number.isNaN(raw)
+          ? (e.key === "ArrowUp" ? 0 : minVal)
+          : raw;
+        const next = e.key === "ArrowUp" ? base + step : base - step;
+        const finalVal = normalizeValue(next);
+        input.value = finalVal;
+        prevVal = finalVal;
+      });
+
+      input.addEventListener("input", (e) => {
+        if (lastKeyWasArrow) {
+          lastKeyWasArrow = false;
+          const arrowVal = parseFloat(input.value);
+          prevVal = input.value === "" || Number.isNaN(arrowVal) ? null : arrowVal;
+          return;
+        }
+
+        //користувач друкує цифри з клавіатури
+        if (e.inputType === "insertText" || e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
+          const typed = parseFloat(input.value);
+          prevVal = input.value === "" || Number.isNaN(typed) ? null : typed;
+          return;
+        }
+
+        if (input.value === "") {
+          prevVal = null;
+          return;
+        }
+
+        const current = parseFloat(input.value);
+        if (Number.isNaN(current)) {
+          return;
+        }
+
+        // перший клік мишкою по стрілочці в порожньому полі
+        if (prevVal === null) {
+          const firstVal = normalizeValue(current === 1 && minVal === 0 ? 0 : current);
+          input.value = firstVal;
+          prevVal = firstVal;
+          return;
+        }
+
+        // клік мишкою по стрілочках
+        const diff = current - prevVal;
+        if (Math.abs(diff) === 1) {
+          const snapped = normalizeValue(prevVal + Math.sign(diff) * step);
+          input.value = snapped;
+          prevVal = snapped;
+          return;
+        }
+
+        prevVal = current;
       });
     });
   </script>

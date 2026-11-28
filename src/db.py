@@ -8,9 +8,9 @@ from decimal import Decimal
 DB_PATH = os.environ.get("DATABASE", "gosolo.db")
 
 SAMPLE_OFFERS = [
-    ("Warszawa", "Chorwacja - Split", "2027-06-10", "2027-06-17", 2900, 20, "plażowy"),
-    ("Kraków", "Włochy - Rzym", "2027-04-02", "2027-04-06", 2100, 15, "miejski"),
-    ("Katowice", "Słowacja - Tatry", "2027-07-05", "2027-07-12", 1800, 12, "aktywny"),
+    ("Warszawa", "Split", "2027-06-10", "2027-06-17", 2900, 20, "plażowy"),
+    ("Kraków", "Rzym", "2027-04-02", "2027-04-06", 2100, 15, "miejski"),
+    ("Katowice", "Tatry", "2027-07-05", "2027-07-12", 1800, 12, "aktywny"),
 ]
 
 
