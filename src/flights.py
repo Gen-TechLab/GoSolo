@@ -10,16 +10,12 @@ from urllib.request import Request, urlopen
 
 import airportsdata
 
-from .locations import COUNTRY_CODES, normalize_text
+from .locations import COUNTRY_CODES, normalize_text, normalize_city
 
 
 _HOST = "aerodatabox.p.rapidapi.com"
 _AIRPORTS = airportsdata.load("IATA")
-_CITY_NAMES = {
-    "warszawa": "warsaw", "rzym": "rome", "mediolan": "milan", "paryz": "paris",
-    "londyn": "london", "wieden": "vienna", "praga": "prague", "ateny": "athens",
-    "lizbona": "lisbon", "bruksela": "brussels", "wenecja": "venice",
-}
+
 _CACHE_SECONDS = 300
 _CACHE_LIMIT = 128
 _cache = OrderedDict()
@@ -30,29 +26,31 @@ class ScheduleUnavailable(Exception):
     pass
 
 
-def _city(value):
-    value = normalize_text(value)
-    return _CITY_NAMES.get(value, value)
-
-
 def _origin_airports(query):
     if query.upper() in _AIRPORTS:
         return [query.upper()]
-    city = _city(query)
+    city = normalize_city(query)
     # The airport reference lists Modlin independently of Warsaw.
     if city == "warsaw":
         return ["WAW", "WMI"]
-    return [iata for iata, airport in _AIRPORTS.items() if normalize_text(airport["city"]) == city]
+    return [iata for iata, airport in _AIRPORTS.items() if normalize_city(airport["city"]) == city]
 
 
 def origin_matches(query, city):
     """Match an offer's departure city by name or airport code."""
+    if not query:
+        return True
     normalized_city = normalize_text(city)
-    if query in normalized_city:
+    if query in normalized_city or normalize_city(query) in normalize_city(city):
         return True
     airport = _AIRPORTS.get(query.upper())
-    return bool(airport and (_city(airport["city"]) == _city(city)
-                             or (query == "wmi" and _city(city) == "warsaw")))
+    return bool(
+        airport
+        and (
+            normalize_city(airport["city"]) == normalize_city(city)
+            or (query == "wmi" and normalize_city(city) == "warsaw")
+        )
+    )
 
 
 def _fetch_departures(code, start, end, api_key):
@@ -118,7 +116,7 @@ def _flight_row(flight, origin, query, day):
     if query in COUNTRY_CODES:
         if (reference.get("country") or airport.get("countryCode")) != COUNTRY_CODES[query]:
             return None
-    elif query.upper() != code and _city(query) not in normalize_text(destination):
+    elif query.upper() != code and normalize_city(query) not in normalize_city(destination):
         return None
 
     takeoff = _schedule_time(departure)

@@ -30,11 +30,65 @@
   <form class="filter-panel" method="get" action="{{ url_for('catalog', _anchor='wyniki') }}">
     <div class="filter-head"><h2 id="search-title">Znajdź wycieczkę</h2></div>
     <div class="filter-grid">
-      <label>Skąd<input name="origin" placeholder="np. Kraków lub KRK" value="{{ filters.get('origin', '') }}"></label>
-      <label>Miasto lub kraj<input name="destination" placeholder="np. Rzym lub Włochy" value="{{ filters.get('destination', '') }}"></label>
-      <label>Wyjazd od<input type="date" name="start" value="{{ filters.get('start', '') }}"></label>
-      <label>Powrót do<input type="date" name="end" value="{{ filters.get('end', '') }}"></label>
-      <label>Cena do (zł/os.)<input type="number" name="max_price" min="0" step="0.01" placeholder="Bez limitu" value="{{ filters.get('max_price', '') }}"></label>
+      <div class="origin-field" style="position: relative;">
+        <label>
+          Skąd
+          <input id="origin-input" name="origin" placeholder="np. Kraków lub KRK" value="{{ filters.get('origin', '') }}">
+        </label>
+        {% if origin_warning %}
+          <div id="origin-toast" role="status" style="
+            position: absolute;
+            left: 0;
+            top: calc(100% + 6px);
+            z-index: 30;
+            max-width: 260px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            background: #f8e6e4;
+            color: #9e2a2b;
+            font-size: 0.85rem;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+            transition: opacity 0.25s ease;
+          ">
+            {{ origin_warning }}
+          </div>
+          <script>
+            (() => {
+              const toast = document.getElementById("origin-toast");
+              const input = document.getElementById("origin-input");
+              if (!toast) return;
+              const hideToast = () => {
+                toast.style.opacity = "0";
+                setTimeout(() => toast.remove(), 250);
+              };
+              const timer = setTimeout(hideToast, 4000);
+              input?.addEventListener("input", () => {
+                clearTimeout(timer);
+                hideToast();
+              }, { once: true });
+              toast.addEventListener("click", () => {
+                clearTimeout(timer);
+                hideToast();
+              });
+            })();
+          </script>
+        {% endif %}
+      </div>
+      <label>
+        Dokąd
+        <input name="destination" placeholder="np. Rzym lub Włochy" value="{{ filters.get('destination', '') }}">
+      </label>
+      <label>Wyjazd od
+        <input class="smart-date" type="{{ 'date' if filters.get('start') else 'text' }}"
+               name="start" min="{{ today_iso }}" placeholder="Wybierz datę"
+               value="{{ filters.get('start', '') }}">
+      </label>
+      <label>Powrót do
+        <input class="smart-date" type="{{ 'date' if filters.get('end') else 'text' }}"
+               name="end" min="{{ today_iso }}" placeholder="Wybierz datę"
+               value="{{ filters.get('end', '') }}">
+      </label>
+      <label>Cena do (zł/os.)<input class="price-step-500" type="number" name="max_price" min="0" step="0.01" placeholder="Bez limitu" value="{{ filters.get('max_price', '') }}"></label>
     </div>
     <div class="filter-actions">
       <label class="checkbox-field"><input type="checkbox" name="available" value="1" {% if filters.get('available') == '1' %}checked{% endif %}> Tylko wolne miejsca</label>

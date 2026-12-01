@@ -2,18 +2,45 @@
 import re
 from datetime import date
 from math import isfinite
+from .locations import COUNTRIES, normalize_text
 
 TRIP_TYPES = ["plażowy", "aktywny", "miejski"]
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_ALLOWED_COUNTRIES = {normalize_text(name): name for name in COUNTRIES}
+
+def validate_search_dates(start_str, end_str):
+    """Validate optional catalog search dates (no past dates, end strictly after start)."""
+    today = date.today()
+    parsed_start = None
+    parsed_end = None
+
+    if start_str:
+        parsed_start = date.fromisoformat(start_str)
+        if parsed_start < today:
+            return "Data wyjazdu nie może być w przeszłości."
+
+    if end_str:
+        parsed_end = date.fromisoformat(end_str)
+        if parsed_end < today:
+            return "Data powrotu nie może być w przeszłości."
+
+    if parsed_start and parsed_end and parsed_end <= parsed_start:
+        return "Data powrotu musi być późniejsza niż data wyjazdu."
+
+    return None
 
 
-def validate_offer(form):
+def validate_offer(form, require_future=False):
     """Return (data, errors). If errors is empty, data is safe to save."""
     errors = []
 
     origin = form.get("origin", "").strip()
     destination = form.get("destination", "").strip()
     country = form.get("country", "").strip()
+    raw_country = form.get("country", "").strip()
+    canonical_country = _ALLOWED_COUNTRIES.get(normalize_text(raw_country))
+    if not canonical_country:
+        errors.append("Wybierz kraj z listy.")
     start_date = form.get("start_date", "").strip()
     end_date = form.get("end_date", "").strip()
     price = form.get("price", "").strip()
@@ -30,8 +57,14 @@ def validate_offer(form):
         errors.append("Kraj docelowy jest wymagany.")
 
     try:
-        if date.fromisoformat(end_date) < date.fromisoformat(start_date):
-            errors.append("Data powrotu nie może być wcześniejsza niż data wyjazdu.")
+        parsed_start = date.fromisoformat(start_date)
+        parsed_end = date.fromisoformat(end_date)
+
+        if require_future and parsed_start <= date.today():
+            errors.append("Data wyjazdu nowej oferty musi przypadać najwcześniej od jutra.")
+
+        if parsed_end <= parsed_start:
+            errors.append("Data powrotu musi być późniejsza niż data wyjazdu.")
     except ValueError:
         errors.append("Podaj poprawne daty wyjazdu i powrotu.")
 
@@ -55,13 +88,14 @@ def validate_offer(form):
     data = {
         "origin": origin,
         "destination": destination,
-        "country": country,
+        "country": canonical_country or raw_country,
         "start_date": start_date,
         "end_date": end_date,
         "price": price,
         "seats": seats,
         "trip_type": trip_type,
     }
+
     return data, errors
 
 
