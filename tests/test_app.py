@@ -1,5 +1,7 @@
+from datetime import date, timedelta
+
 from src import db
-from src.validation import validate_offer, validate_registration
+from src.validation import validate_offer, validate_registration, validate_search_dates
 
 GOOD = {
     "origin": "Warszawa",
@@ -121,9 +123,30 @@ def test_validation_rules():
     assert validate_offer(GOOD)[1] == []
     assert validate_offer({**GOOD, "origin": ""})[1]
     assert validate_offer({**GOOD, "destination": ""})[1]
+    assert validate_offer({**GOOD, "country": ""})[1]
     assert validate_offer({**GOOD, "end_date": "2027-07-01"})[1]  # return before departure
     assert validate_offer({**GOOD, "seats": "0"})[1]
     assert validate_offer({**GOOD, "trip_type": "kosmiczny"})[1]
+
+
+def test_same_day_departure_and_return_rejected():
+    assert validate_offer({**GOOD, "start_date": "2027-08-01", "end_date": "2027-08-01"})[1]
+    assert validate_search_dates("2027-08-01", "2027-08-01")
+
+
+def test_new_offer_rejects_today_and_past_start_date(agent):
+    today = date.today().isoformat()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    past = (date.today() - timedelta(days=5)).isoformat()
+    assert validate_offer({**GOOD, "start_date": today, "end_date": tomorrow}, require_future=True)[1]
+    assert validate_offer({**GOOD, "start_date": past, "end_date": today}, require_future=True)[1]
+
+
+def test_catalog_rejects_past_search_date(client):
+    past = (date.today() - timedelta(days=1)).isoformat()
+    r = client.get("/", query_string={"start": past})
+    assert r.status_code == 400
+    assert "przeszłości" in r.get_data(as_text=True)
 
 
 def test_catalog_combines_filters(client):

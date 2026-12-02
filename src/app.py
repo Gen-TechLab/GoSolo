@@ -2,7 +2,7 @@
 import mimetypes
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from pathlib import Path
@@ -14,8 +14,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
 from .flights import origin_matches, search_flights
-from .locations import COUNTRIES, destination_matches, normalize_text
-from .validation import TRIP_TYPES, validate_offer, validate_registration
+from .locations import COUNTRIES, destination_matches, normalize_text, COUNTRY_CODES
+from .validation import TRIP_TYPES, validate_offer, validate_registration, validate_search_dates
 
 mimetypes.add_type("image/webp", ".webp")
 app = Flask(__name__, root_path=str(Path(__file__).resolve().parent))
@@ -26,7 +26,6 @@ app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-me")
 def format_pln(grosz):
     return f"{grosz // 100:,}".replace(",", "\u00a0") + f",{grosz % 100:02d} zł"
 
-# One simple agent account (README: "jedno proste konto agenta").
 AGENT_LOGIN = os.environ.get("AGENT_LOGIN", "agent")
 AGENT_PASSWORD = os.environ.get("AGENT_PASSWORD", "agent123")
 
@@ -57,25 +56,41 @@ def offer_countries():
 @app.route("/")
 def catalog():
     filters = request.args
+    today_iso = date.today().isoformat()
     origin = normalize_text(filters.get("origin", ""))
+    raw_origin = filters.get("origin", "").strip()
+    origin_warning = None
+    if raw_origin and normalize_text(raw_origin) in COUNTRY_CODES:
+        origin_warning = "Wpisz miasto lub kod IATA, nie kraj."
     destination = normalize_text(filters.get("destination", ""))
-    start = filters.get("start", "")
-    end = filters.get("end", "")
+    start = filters.get("start", "").strip()
+    end = filters.get("end", "").strip()
     max_price = filters.get("max_price", "").strip()
     try:
-        start = date.fromisoformat(start).isoformat() if start else ""
-        end = date.fromisoformat(end).isoformat() if end else ""
+        start_norm = date.fromisoformat(start).isoformat() if start else ""
+        end_norm = date.fromisoformat(end).isoformat() if end else ""
         price = Decimal(max_price) if max_price else None
-        if (start and end and start > end) or (
-            price is not None and (not price.is_finite() or price < 0)
-        ):
+        if price is not None and (not price.is_finite() or price < 0):
             raise ValueError
+        date_error = validate_search_dates(start_norm, end_norm)
+        if date_error:
+            return render_template(
+                "catalog.html",
+                offers=[],
+                popular=db.popular_offers(3),
+                filters=filters,
+                today_iso=today_iso,
+                origin_warning=origin_warning,
+                error=date_error,
+            ), 400
     except (ValueError, InvalidOperation):
         return render_template(
             "catalog.html",
             offers=[],
             popular=db.popular_offers(3),
             filters=filters,
+            today_iso=today_iso,
+            origin_warning=origin_warning,
             error="Podaj prawidłowy zakres dat i cenę.",
         ), 400
 
@@ -83,19 +98,21 @@ def catalog():
         offer for offer in db.catalog_offers()
         if origin_matches(origin, offer["origin"])
         and destination_matches(destination, offer["destination"], offer["country"])
-        and (not start or offer["start_date"] >= start)
-        and (not end or offer["end_date"] <= end)
+        and (not start_norm or offer["start_date"] >= start_norm)
+        and (not end_norm or offer["end_date"] <= end_norm)
         and (price is None or Decimal(str(offer["price"])) <= price)
         and (filters.get("available") != "1" or offer["available_seats"] > 0)
     ]
     flight_status, flights = search_flights(
-        origin, destination, start, os.environ.get("AERODATABOX_API_KEY", "").strip()
+        origin, destination, start_norm, os.environ.get("AERODATABOX_API_KEY", "").strip()
     )
     return render_template(
         "catalog.html",
         offers=offers,
         popular=db.popular_offers(3),
         filters=filters,
+        today_iso=today_iso,
+        origin_warning=origin_warning,
         flight_status=flight_status,
         flights=flights,
     )
@@ -277,15 +294,17 @@ def payment_status(reservation_id):
 @app.route("/admin/new", methods=["GET", "POST"])
 @login_required
 def new_offer():
+    tomorrow_iso = (date.today() + timedelta(days=1)).isoformat()
     data, errors = {"origin": "Warszawa"}, []
     if request.method == "POST":
-        data, errors = validate_offer(request.form)
+        data, errors = validate_offer(request.form, require_future=True)
         if not errors:
             db.add_offer(data)
             flash("Dodano ofertę.")
             return redirect(url_for("admin"))
     return render_template("offer_form.html", offer=data, errors=errors,
-                           trip_types=TRIP_TYPES, title="Nowa oferta")
+                           trip_types=TRIP_TYPES, tomorrow_iso=tomorrow_iso,
+                           title="Nowa oferta")
 
 
 @app.route("/admin/<int:offer_id>/edit", methods=["GET", "POST"])
@@ -296,7 +315,7 @@ def edit_offer(offer_id):
         abort(404)
     data, errors = dict(offer), []
     if request.method == "POST":
-        data, errors = validate_offer(request.form)
+        data, errors = validate_offer(request.form, require_future=False)
         if not errors and db.update_offer(offer_id, data):
             flash("Zapisano zmiany.")
             return redirect(url_for("admin"))

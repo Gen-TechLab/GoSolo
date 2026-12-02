@@ -62,6 +62,119 @@
         }
       });
     });
+    
+    const addDaysIso = (isoStr, days) => {
+      const parts = isoStr.split("-").map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+      const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
+      return dt.toISOString().slice(0, 10);
+    };
+
+    const bindReturnMinDate = (startSelector, endSelector, fallbackMin = "") => {
+      const startEl = document.querySelector(startSelector);
+      const endEl = document.querySelector(endSelector);
+      if (!startEl || !endEl) return;
+
+      const syncMin = () => {
+        if (startEl.value) {
+          const nextDay = addDaysIso(startEl.value, 1);
+          if (nextDay) {
+            endEl.min = fallbackMin && fallbackMin > nextDay ? fallbackMin : nextDay;
+            if (endEl.value && endEl.value < endEl.min) {
+              endEl.value = endEl.min;
+            }
+            return;
+          }
+        }
+        if (fallbackMin) {
+          endEl.min = fallbackMin;
+        } else {
+          endEl.removeAttribute("min");
+        }
+      };
+
+      startEl.addEventListener("change", syncMin);
+      startEl.addEventListener("input", syncMin);
+      syncMin();
+    };
+
+    bindReturnMinDate('input[name="start"]', 'input[name="end"]', '{{ today_iso or "" }}');
+    bindReturnMinDate('input[name="start_date"]', 'input[name="end_date"]', '{{ tomorrow_iso or "" }}');
+
+    document.querySelectorAll(".price-step-500").forEach((input) => {
+      const step = 500;
+      const minVal = input.min !== "" && !Number.isNaN(parseFloat(input.min)) ? parseFloat(input.min) : 0;
+      let spinnerMousePending = false;
+      let beforeSpinnerVal = null;
+
+      const normalizeValue = (val) => {
+        const rounded = Math.round(val * 100) / 100;
+        return Math.max(minVal, rounded);
+      };
+
+      const stripLeadingZeros = (rawStr) => {
+        if (!rawStr || rawStr.startsWith("-")) return rawStr;
+        if (/^0\d+/.test(rawStr)) {
+          return rawStr.replace(/^0+/, "") || "0";
+        }
+        return rawStr;
+      };
+
+      input.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.offsetX >= input.clientWidth - 28) {
+          spinnerMousePending = true;
+          const parsed = parseFloat(input.value);
+          beforeSpinnerVal = input.value === "" || Number.isNaN(parsed) ? 0 : parsed;
+        } else {
+          spinnerMousePending = false;
+          beforeSpinnerVal = null;
+        }
+      });
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        const raw = parseFloat(input.value);
+        const base = input.value === "" || Number.isNaN(raw)
+          ? (e.key === "ArrowUp" ? 0 : minVal)
+          : raw;
+        const next = e.key === "ArrowUp" ? base + step : base - step;
+        input.value = String(normalizeValue(next));
+      });
+
+      input.addEventListener("input", (e) => {
+        if (spinnerMousePending) {
+          spinnerMousePending = false;
+          const afterVal = parseFloat(input.value);
+          const base = beforeSpinnerVal ?? 0;
+          beforeSpinnerVal = null;
+
+          if (!Number.isNaN(afterVal) && afterVal !== base) {
+            const direction = afterVal > base ? 1 : -1;
+            input.value = String(normalizeValue(base + direction * step));
+            return;
+          }
+        }
+
+        if (e.inputType === "insertText" || e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
+          const cleaned = stripLeadingZeros(input.value);
+          if (cleaned !== input.value) {
+            input.value = cleaned;
+          }
+        }
+      });
+
+      input.addEventListener("blur", () => {
+        spinnerMousePending = false;
+        beforeSpinnerVal = null;
+        if (input.value !== "") {
+          const cleaned = stripLeadingZeros(input.value);
+          if (cleaned !== input.value) {
+            input.value = cleaned;
+          }
+        }
+      });
+    });
   </script>
 </body>
 </html>
