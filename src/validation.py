@@ -78,9 +78,9 @@ def validate_offer(form, require_future=False):
     try:
         seats = int(seats)
         if seats < 1:
-            errors.append("Limit miejsc musi wynosić co najmniej 1.")
+            errors.append("Liczba miejsc musi wynosić co najmniej 1.")
     except ValueError:
-        errors.append("Limit miejsc musi być liczbą całkowitą.")
+        errors.append("Liczba miejsc musi być liczbą całkowitą.")
 
     if trip_type not in TRIP_TYPES:
         errors.append("Wybierz typ wyjazdu: plażowy, aktywny lub miejski.")
