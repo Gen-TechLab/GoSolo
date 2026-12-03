@@ -14,7 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
 from .flights import origin_matches, search_flights
-from .locations import COUNTRIES, destination_matches, normalize_text, COUNTRY_CODES
+from .locations import COUNTRIES, destination_matches, normalize_text, COUNTRY_CODES, COUNTRY_CITIES, ORIGIN_CITIES
 from .validation import TRIP_TYPES, validate_offer, validate_registration, validate_search_dates
 
 mimetypes.add_type("image/webp", ".webp")
@@ -47,10 +47,16 @@ def login_required(view):
         return view(*args, **kwargs)
     return wrapper
 
-@app.context_processor
-def offer_countries():
-    return {"countries": COUNTRIES}
 
+
+
+@app.context_processor
+def inject_location_data():
+    return {
+        "countries": COUNTRIES,
+        "country_cities": COUNTRY_CITIES,
+        "origin_cities": ORIGIN_CITIES,
+    }
 
 # ---------- US01: catalog for clients ----------
 @app.route("/")

@@ -2,11 +2,24 @@
 import re
 from datetime import date
 from math import isfinite
-from .locations import COUNTRIES, normalize_text
+from .locations import (
+    COUNTRIES,
+    COUNTRY_CITIES,
+    ORIGIN_CITIES,
+    get_city_iata_codes,
+    normalize_text,
+)
 
 TRIP_TYPES = ["plażowy", "aktywny", "miejski"]
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _ALLOWED_COUNTRIES = {normalize_text(name): name for name in COUNTRIES}
+_ALLOWED_ORIGINS = {normalize_text(city): city for city in ORIGIN_CITIES}
+_ALLOWED_DESTINATIONS_BY_COUNTRY = {
+    country: {normalize_text(city): city for city in cities}
+    for country, cities in COUNTRY_CITIES.items()
+}
+
+
 
 def validate_search_dates(start_str, end_str):
     """Validate optional catalog search dates (no past dates, end strictly after start)."""
@@ -34,27 +47,36 @@ def validate_offer(form, require_future=False):
     """Return (data, errors). If errors is empty, data is safe to save."""
     errors = []
 
-    origin = form.get("origin", "").strip()
-    destination = form.get("destination", "").strip()
-    country = form.get("country", "").strip()
+    raw_origin = form.get("origin", "").strip()
     raw_country = form.get("country", "").strip()
-    canonical_country = _ALLOWED_COUNTRIES.get(normalize_text(raw_country))
-    if not canonical_country:
-        errors.append("Wybierz kraj z listy.")
+    raw_destination = form.get("destination", "").strip()
     start_date = form.get("start_date", "").strip()
     end_date = form.get("end_date", "").strip()
     price = form.get("price", "").strip()
     seats = form.get("seats", "").strip()
     trip_type = form.get("trip_type", "").strip()
 
-    if not origin:
+    canonical_origin = _ALLOWED_ORIGINS.get(normalize_text(raw_origin))
+    if not raw_origin:
         errors.append("Miejsce wyjazdu (Skąd) jest wymagane.")
+    elif not canonical_origin:
+        errors.append("Wybierz poprawne miasto wyjazdu z lotniskiem.")
 
-    if not destination:
-        errors.append("Kierunek (Dokąd) jest wymagany.")
-
-    if not country:
+    canonical_country = _ALLOWED_COUNTRIES.get(normalize_text(raw_country))
+    if not raw_country:
         errors.append("Kraj docelowy jest wymagany.")
+        errors.append("Wybierz kraj z listy.")
+    elif not canonical_country:
+        errors.append("Wybierz kraj z listy.")
+
+    canonical_destination = None
+    if not raw_destination:
+        errors.append("Kierunek (Dokąd) jest wymagany.")
+    elif canonical_country:
+        allowed_dests = _ALLOWED_DESTINATIONS_BY_COUNTRY.get(canonical_country, {})
+        canonical_destination = allowed_dests.get(normalize_text(raw_destination))
+        if not canonical_destination:
+            errors.append(f"Wybierz miasto z lotniskiem w kraju: {canonical_country}.")
 
     try:
         parsed_start = date.fromisoformat(start_date)
@@ -85,17 +107,33 @@ def validate_offer(form, require_future=False):
     if trip_type not in TRIP_TYPES:
         errors.append("Wybierz typ wyjazdu: plażowy, aktywny lub miejski.")
 
+    resolved_origin = canonical_origin or raw_origin
+    resolved_destination = canonical_destination or raw_destination
+    resolved_country = canonical_country or raw_country
+
+    origin_codes = (
+        get_city_iata_codes("Polska", resolved_origin)
+        if canonical_origin
+        else []
+    )
+    dest_codes = (
+        get_city_iata_codes(resolved_country, resolved_destination)
+        if canonical_country and canonical_destination
+        else []
+    )
+
     data = {
-        "origin": origin,
-        "destination": destination,
-        "country": canonical_country or raw_country,
+        "origin": resolved_origin,
+        "origin_airport_codes": ",".join(origin_codes),
+        "destination": resolved_destination,
+        "destination_airport_codes": ",".join(dest_codes),
+        "country": resolved_country,
         "start_date": start_date,
         "end_date": end_date,
         "price": price,
         "seats": seats,
         "trip_type": trip_type,
     }
-
     return data, errors
 
 

@@ -110,8 +110,8 @@ def test_invalid_offer_is_not_saved(agent):
 
 
 def test_edit_offer(agent):
-    agent.post("/admin/1/edit", data={**GOOD, "destination": "Zmieniony"})
-    assert db.get_offer(1)["destination"] == "Zmieniony"
+    agent.post("/admin/1/edit", data={**GOOD, "destination": "Ateny"})
+    assert db.get_offer(1)["destination"] == "Ateny"
 
 
 def test_delete_offer(agent):
