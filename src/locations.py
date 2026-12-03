@@ -8,7 +8,6 @@ def normalize_text(value):
     decomposed = unicodedata.normalize("NFKD", value)
     return "".join(char for char in decomposed if not unicodedata.combining(char)).casefold().strip()
 
-
 _AIRPORTS = airportsdata.load("IATA")
 _AIRPORT_COUNTRIES = {
     airport["country"].upper()
@@ -41,7 +40,7 @@ COUNTRY_CODES = {
     for territories in _TERRITORIES for code, name in territories.items()
     if code.isalpha() and len(code) == 2
 }
-
+#Для пошуку оферт в catalog, де можна вводити назву міста різними мовами
 _CITY_ALIASES = {
     # PL -> canonical
     "warszawa": "warsaw",
@@ -92,10 +91,206 @@ _CITY_ALIASES = {
     "барселона": "barcelona",
     "амстердам": "amsterdam",
 }
+#Для показання можливих міст в offer form(створення оферти), щоб показувало міста гарною польською мовою, а не як в _CITY_ALIASES
+_UI_CITY_LABELS = {
+    # Polska
+    "Warsaw": "Warszawa",
+    "Krakow": "Kraków",
+    "Katowice": "Katowice",
+    "Gdańsk": "Gdańsk",
+    "Wrocław": "Wrocław",
+    "Poznań": "Poznań",
+    # Włochy
+    "Rome": "Rzym",
+    "Milan": "Mediolan",
+    "Napoli": "Neapol",
+    "Bari": "Bari",
+    "Pisa": "Piza",
+    "Rimini": "Rimini",
+    "Perugia": "Perugia",
+    "Lamezia Terme": "Lamezia Terme",
+    "Venice": "Wenecja",
+    "Torino": "Turyn",
+    # Grecja
+    "Athens": "Ateny",
+    "Heraklion": "Heraklion",
+    "Souda": "Chania",
+    "Kerkyra Island": "Korfu",
+    "Rodes Island": "Rodos",
+    "Santorini Island": "Santorini",
+    "Thessaloniki": "Saloniki",
+    "Kavala": "Kawala",
+    # Hiszpania
+    "Madrid": "Madryt",
+    "Barcelona": "Barcelona",
+    "Sevilla": "Sewilla",
+    "Tenerife Island": "Teneryfa",
+    "Corvera": "Murcja",
+    # Portugalia
+    "Lisbon": "Lizbona",
+    "Faro": "Faro",
+    "Funchal": "Funchal",
+    # Francja
+    "Paris": "Paryż",
+    # Belgia
+    "Brussels": "Bruksela",
+    "Ostend": "Ostenda",
+    # Holandia
+    "Amsterdam": "Amsterdam",
+    # Luksemburg
+    "Luxembourg": "Luksemburg",
+    # Niemcy
+    "Berlin": "Berlin",
+    "Frankfurt am Main": "Frankfurt",
+    "Munich": "Monachium",
+    "Westerland": "Sylt",
+    # Szwajcaria
+    "Geneva": "Genewa",
+    "Zurich": "Zurych",
+    # Austria
+    "Vienna": "Wiedeń",
+    # Wielka Brytania
+    "London": "Londyn",
+    "Aberdeen": "Aberdeen",
+    "Belfast": "Belfast",
+    "Cardiff": "Cardiff",
+    "Newcastle": "Newcastle",
+    # Irlandia
+    "Dublin": "Dublin",
+    "Cork": "Cork",
+    # Czechy
+    "Prague": "Praga",
+    # Węgry
+    "Budapest": "Budapeszt",
+    "Debrecen": "Debreczyn",
+    # Chorwacja
+    "Zagreb": "Zagrzeb",
+    # Bośnia i Hercegowina
+    "Sarajevo": "Sarajewo",
+    "Tuzla": "Tuzla",
+    "Banja Luka": "Banja Luka",
+    "Mostar": "Mostar",
+    # Albania
+    "Tirana": "Tirana",
+    # Macedonia Północna
+    "Skopje": "Skopje",
+    # Bułgaria
+    "Sofia": "Sofia",
+    "Plovdiv": "Płowdiw",
+    # Rumunia
+    "Bucharest": "Bukareszt",
+    "Cluj-Napoca": "Kluż-Napoka",
+    "Constanta": "Konstanca",
+    "Iasi": "Jassy",
+    "Oradea": "Oradea",
+    "Sibiu": "Sybin",
+    "Suceava": "Suczawa",
+    "Timisoara": "Timisoara",
+    # Mołdawia
+    "Chișinău": "Kiszyniów",
+    # Białoruś
+    "Minsk": "Mińsk",
+    # Litwa
+    "Vilnius": "Wilno",
+    "Kaunas": "Kowno",
+    "Palanga": "Połanga",
+    # Łotwa
+    "Riga": "Ryga",
+    # Estonia
+    "Tallinn": "Tallinn",
+    "Kuressaare": "Kuressaare",
+    # Dania
+    "Copenhagen": "Kopenhaga",
+    "Billund": "Billund",
+    "Aalborg": "Aalborg",
+    "Aarhus": "Aarhus",
+    # Szwecja
+    "Stockholm": "Sztokholm",
+    "Gothenburg": "Göteborg",
+    "Malmö": "Malmö",
+    "Rörbäcksnäs": "Sälen",
+    # Norwegia
+    "Oslo": "Oslo",
+    "Bergen": "Bergen",
+    "Trondheim": "Trondheim",
+    "Tromsø": "Tromsø",
+    # Finlandia
+    "Helsinki": "Helsinki",
+    "Rovaniemi": "Rovaniemi",
+    "Kuusamo": "Kuusamo",
+    "Kittilä": "Kittilä",
+    "Ivalo": "Ivalo",
+    # Islandia
+    "Reykjavik": "Reykjavik",
+}
+_PL_TO_UI_CITY = {normalize_text(v): v for v in _UI_CITY_LABELS.values()}
+_ALLOWED_UI_CITIES = {normalize_text(v) for v in _UI_CITY_LABELS.values()}
+
+def _display_city(raw_city: str) -> str:
+    cleaned = " ".join((raw_city or "").strip().split())
+    if not cleaned:
+        return ""
+    if cleaned in _UI_CITY_LABELS:
+        return _UI_CITY_LABELS[cleaned]
+    norm = normalize_text(cleaned)
+    return _PL_TO_UI_CITY.get(norm, cleaned)
+
+
+_COUNTRY_NAME_TO_CODE = {
+    name: code.upper()
+    for code, name in _TERRITORIES[0].items()
+    if code.isalpha() and len(code) == 2 and name in COUNTRIES
+}
+
+# сейвем для кожного (country_name, display_city) список IATA кодів аеропортів
+_CITY_IATA_MAP: dict[tuple[str, str], list[str]] = {}
+COUNTRY_CITIES: dict[str, list[str]] = {}
+
+for _country_name in COUNTRIES:
+    _code = _COUNTRY_NAME_TO_CODE.get(_country_name)
+    if not _code:
+        COUNTRY_CITIES[_country_name] = []
+        continue
+
+    _by_city: dict[str, set[str]] = {}
+    for _airport in _AIRPORTS.values():
+        if _airport.get("country", "").upper() != _code:
+            continue
+        _iata = (_airport.get("iata") or "").strip().upper()
+        if not _iata:
+            continue
+        _city_label = _display_city(_airport.get("city", ""))
+        if not _city_label or normalize_text(_city_label) not in _ALLOWED_UI_CITIES:
+            continue
+        _by_city.setdefault(_city_label, set()).add(_iata)
+
+    for _city_label, _codes in _by_city.items():
+        _CITY_IATA_MAP[(_country_name, _city_label)] = sorted(_codes)
+
+    COUNTRY_CITIES[_country_name] = sorted(_by_city.keys(), key=normalize_text)
+
+ORIGIN_CITIES: list[str] = COUNTRY_CITIES.get("Polska", [])
+
+
+def get_city_iata_codes(country_name: str, city_name: str) -> list[str]:
+    # вертає відсортований список IATA-кодів аеропортів для пари (країна, місто)
+    if not country_name or not city_name:
+        return []
+    direct = _CITY_IATA_MAP.get((country_name, city_name))
+    if direct:
+        return list(direct)
+
+    target_norm = normalize_text(city_name)
+    for (c_name, disp_city), codes in _CITY_IATA_MAP.items():
+        if c_name == country_name and normalize_text(disp_city) == target_norm:
+            return list(codes)
+    return []
+
 
 def normalize_city(value):
     normalized = normalize_text(value)
     return _CITY_ALIASES.get(normalized, normalized)
+
 
 def destination_matches(query, city, country):
     country = normalize_text(country)

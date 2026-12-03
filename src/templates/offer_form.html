@@ -5,22 +5,82 @@
 <h1>{{ title }}</h1>
 {% for e in errors %}<p class="error">{{ e }}</p>{% endfor %}
 <form method="post" class="form">
-  <label>Miasto wyjazdu
-    <input name="origin" placeholder="np. Warszawa" value="{{ offer.origin or '' }}" required>
-  </label>
-  <label>Miasto docelowe
-    <input name="destination" placeholder="np. Rzym" value="{{ offer.destination or '' }}" required>
+  <label>
+        Miasto wyjazdu
+        <select name="origin" required>
+          {% set current_origin = offer.get('origin') or 'Warszawa' %}
+          {% for city in origin_cities %}
+            <option value="{{ city }}" {{ 'selected' if current_origin == city else '' }}>{{ city }}</option>
+          {% endfor %}
+        </select>
   </label>
   <label>
         Kraj docelowy
-        <select name="country" required>
+        <select id="country-select" name="country" required>
           <option value="" disabled {{ 'selected' if not offer.get('country') else '' }}>Wybierz kraj</option>
           {% for country in countries %}
             <option value="{{ country }}" {{ 'selected' if offer.get('country') == country else '' }}>{{ country }}</option>
           {% endfor %}
         </select>
-    </label>
-  <datalist id="countries">{% for country in countries %}<option value="{{ country }}">{% endfor %}</datalist>
+  </label>
+  <label>
+        Miasto docelowe
+        <select id="destination-select" name="destination" required disabled data-selected="{{ offer.get('destination', '') }}">
+          <option value="" disabled selected>Najpierw wybierz kraj</option>
+        </select>
+  </label>
+  <script>
+        (() => {
+          const COUNTRY_CITIES = {{ country_cities | tojson }};
+          const countrySelect = document.getElementById("country-select");
+          const destSelect = document.getElementById("destination-select");
+
+          function renderDestinations(preserveSelected = false) {
+            const selectedCountry = countrySelect.value;
+            const cities = selectedCountry ? (COUNTRY_CITIES[selectedCountry] || []) : [];
+            const desiredCity = preserveSelected ? (destSelect.dataset.selected || "") : "";
+
+            destSelect.innerHTML = "";
+
+            if (!selectedCountry) {
+              destSelect.disabled = true;
+              const opt = document.createElement("option");
+              opt.value = "";
+              opt.disabled = true;
+              opt.selected = true;
+              opt.textContent = "Najpierw wybierz kraj";
+              destSelect.appendChild(opt);
+              return;
+            }
+
+            destSelect.disabled = false;
+            const placeholder = document.createElement("option");
+            placeholder.value = "";
+            placeholder.disabled = true;
+            placeholder.selected = !desiredCity;
+            placeholder.textContent = cities.length ? "Wybierz miasto" : "Brak miast z lotniskiem";
+            destSelect.appendChild(placeholder);
+
+            for (const city of cities) {
+              const option = document.createElement("option");
+              option.value = city;
+              option.textContent = city;
+              if (city === desiredCity) {
+                option.selected = true;
+              }
+              destSelect.appendChild(option);
+            }
+          }
+
+          countrySelect.addEventListener("change", () => {
+            destSelect.dataset.selected = "";
+            renderDestinations(false);
+          });
+
+          renderDestinations(true);
+        })();
+  </script>
+
   <label>Data wyjazdu
     <input class="smart-date" type="{{ 'date' if offer.start_date else 'text' }}"
            name="start_date" {% if not offer.id and tomorrow_iso %}min="{{ tomorrow_iso }}"{% endif %}

@@ -43,14 +43,17 @@ def init_db():
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS offers (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            origin      TEXT    NOT NULL DEFAULT 'Warszawa',
-            destination TEXT    NOT NULL,
-            start_date  TEXT    NOT NULL,
-            end_date    TEXT    NOT NULL,
-            price       REAL    NOT NULL,
-            seats       INTEGER NOT NULL,
-            trip_type   TEXT    NOT NULL
+            id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+            origin                    TEXT    NOT NULL DEFAULT 'Warszawa',
+            origin_airport_codes      TEXT    NOT NULL DEFAULT '',
+            destination               TEXT    NOT NULL,
+            destination_airport_codes TEXT    NOT NULL DEFAULT '',
+            country                   TEXT    NOT NULL DEFAULT '',
+            start_date                TEXT    NOT NULL,
+            end_date                  TEXT    NOT NULL,
+            price                     REAL    NOT NULL,
+            seats                     INTEGER NOT NULL,
+            trip_type                 TEXT    NOT NULL
         )
         """
     )
@@ -84,6 +87,12 @@ def init_db():
                     (country.strip(), "Poprad" if offer["destination"] == "Słowacja - Tatry" else city.strip(), offer["id"]),
                 )
 
+    if not _has_column(conn, "offers", "origin_airport_codes"):
+        conn.execute("ALTER TABLE offers ADD COLUMN origin_airport_codes TEXT NOT NULL DEFAULT ''")
+
+    if not _has_column(conn, "offers", "destination_airport_codes"):
+        conn.execute("ALTER TABLE offers ADD COLUMN destination_airport_codes TEXT NOT NULL DEFAULT ''")
+        
     if not _has_column(conn, "reservations", "payment_status"):
         conn.execute(
             "ALTER TABLE reservations ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid' "
@@ -147,25 +156,50 @@ def get_offer(offer_id):
 
 
 def add_offer(data):
+    payload = {
+        "origin_airport_codes": "",
+        "destination_airport_codes": "",
+        **data,
+    }
     conn = get_conn()
     conn.execute(
-        "INSERT INTO offers (origin, destination, country, start_date, end_date, price, seats, trip_type) "
-        "VALUES (:origin, :destination, :country, :start_date, :end_date, :price, :seats, :trip_type)",
-        data,
+        "INSERT INTO offers ("
+        "origin, origin_airport_codes, destination, destination_airport_codes, "
+        "country, start_date, end_date, price, seats, trip_type"
+        ") VALUES ("
+        ":origin, :origin_airport_codes, :destination, :destination_airport_codes, "
+        ":country, :start_date, :end_date, :price, :seats, :trip_type"
+        ")",
+        payload,
     )
     conn.commit()
     conn.close()
 
 
 def update_offer(offer_id, data):
+    payload = {
+        "origin_airport_codes": "",
+        "destination_airport_codes": "",
+        **data,
+        "id": offer_id,
+    }
     conn = get_conn()
     result = conn.execute(
-        "UPDATE offers SET origin = :origin, destination = :destination, country = :country, start_date = :start_date, "
-        "end_date = :end_date, price = :price, seats = :seats, trip_type = :trip_type "
+        "UPDATE offers SET "
+        "origin = :origin, "
+        "origin_airport_codes = :origin_airport_codes, "
+        "destination = :destination, "
+        "destination_airport_codes = :destination_airport_codes, "
+        "country = :country, "
+        "start_date = :start_date, "
+        "end_date = :end_date, "
+        "price = :price, "
+        "seats = :seats, "
+        "trip_type = :trip_type "
         "WHERE id = :id AND :seats >= COALESCE(("
         "SELECT SUM(participants) FROM reservations WHERE offer_id = :id AND status != 'cancelled'"
         "), 0)",
-        {**data, "id": offer_id},
+        payload,
     )
     conn.commit()
     conn.close()
