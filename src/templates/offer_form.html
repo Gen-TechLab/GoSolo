@@ -1,10 +1,88 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} — GoSolo{% endblock %}
+{% macro flight_details(offer, prefix, label) %}
+  <details id="{{ prefix }}-details" {% if offer.get(prefix ~ '_number') %}open{% endif %}>
+    <summary>{{ label }} (opcjonalne)</summary>
+    <label>Numer lotu<input name="{{ prefix }}_number" maxlength="15" value="{{ offer.get(prefix ~ '_number', '') }}"></label>
+    <label>Lotnisko wylotu (IATA)<input name="{{ prefix }}_origin" maxlength="3" value="{{ offer.get(prefix ~ '_origin', '') }}"></label>
+    <label>Lotnisko przylotu (IATA)<input name="{{ prefix }}_destination" maxlength="3" value="{{ offer.get(prefix ~ '_destination', '') }}"></label>
+    <label>Planowany wylot (czas lokalny)<input type="datetime-local" name="{{ prefix }}_departure" value="{{ offer.get(prefix ~ '_departure', '') }}"></label>
+    <label>Planowany przylot (czas lokalny)<input type="datetime-local" name="{{ prefix }}_arrival" value="{{ offer.get(prefix ~ '_arrival', '') }}"></label>
+  </details>
+{% endmacro %}
 {% block content %}
 <div class="auth-card">
 <h1>{{ title }}</h1>
 {% for e in errors %}<p class="error">{{ e }}</p>{% endfor %}
 <form method="post" class="form">
+  {% if tomorrow_iso %}
+    <fieldset class="flight-picker">
+      <legend>Wyszukaj lot w AeroDataBox</legend>
+      <input type="hidden" name="flight_search_token" value="{{ session.flight_search_token }}">
+      {% set returning = flight_query.direction == 'return' %}
+      <input type="hidden" name="search_direction" value="{{ flight_query.direction }}">
+      <div class="actions" aria-label="Kierunek podróży">
+        <button type="submit" name="action" value="outbound_mode" formnovalidate
+                aria-pressed="{{ 'false' if returning else 'true' }}"
+                {% if returning %}class="button-secondary"{% endif %}>Lot wylotowy</button>
+        <button type="submit" name="action" value="return_mode" formnovalidate
+                aria-pressed="{{ 'true' if returning else 'false' }}"
+                {% if not returning %}class="button-secondary"{% endif %}>Lot powrotny</button>
+      </div>
+      {% if returning %}
+        <label>Lotnisko lub miasto wylotu z oferty
+          <input value="{{ flight_query.origin }}" placeholder="Najpierw wybierz trasę wyjazdu" readonly>
+        </label>
+        <label>Miasto lub lotnisko powrotu w Polsce
+          <input name="search_return_destination" maxlength="80" placeholder="np. Warszawa lub WAW" value="{{ flight_query.destination }}">
+        </label>
+      {% else %}
+        <label>Miasto lub lotnisko wylotu
+          <input name="search_origin" maxlength="80" placeholder="np. KRK" value="{{ flight_query.origin }}">
+        </label>
+        <label>Kierunek lotu
+          <input name="search_destination" maxlength="80" placeholder="np. Rzym lub Włochy" value="{{ flight_query.destination }}">
+        </label>
+      {% endif %}
+      <label>Data wylotu
+        <input type="date" name="search_date" min="{{ tomorrow_iso }}" value="{{ flight_query.get('date', '') }}">
+      </label>
+      <button type="submit" name="action" value="search_flights" formnovalidate>Szukaj lotów</button>
+      {% if flight_status == "invalid" %}
+        <p role="status">Podaj lotnisko lub miasto, kierunek oraz datę od jutra.</p>
+      {% elif flight_status == "return_date" %}
+        <p role="status">Wybierz datę wyjazdu i wyszukaj powrót w późniejszym dniu.</p>
+      {% elif flight_status == "return_route" %}
+        <p role="status">Najpierw wybierz miasta wyjazdu i docelowe w ofercie.</p>
+      {% elif flight_status == "return_destination" %}
+        <p role="status">Wpisz miasto lub kod lotniska powrotu w Polsce, np. Warszawa lub WAW.</p>
+      {% elif flight_status == "outbound_origin" %}
+        <p role="status">Lot wylotowy musi zaczynać się w Polsce. Aby wrócić do Polski, wybierz „Lot powrotny”.</p>
+      {% elif flight_status == "unconfigured" %}
+        <p role="status">Skonfiguruj klucz AeroDataBox, aby wyszukiwać loty.</p>
+      {% elif flight_status == "choose_airport" %}
+        <p role="status">Podaj kod IATA lotniska wylotu, np. KRK.</p>
+      {% elif flight_status == "unavailable" %}
+        <p role="status">Rozkład jest chwilowo niedostępny.</p>
+      {% elif flight_status == "selection_expired" or flight_status == "selection_invalid" %}
+        <p role="status">Nie można użyć tego wyniku. Wyszukaj lot ponownie dla aktualnej trasy.</p>
+      {% elif flight_status == "ready" and not flight_options %}
+        <p role="status">Brak lotów do miast, które można dodać do oferty.</p>
+      {% elif flight_status == "partial" %}
+        <p role="status">Wyświetlono dostępne wyniki z części rozkładu.</p>
+      {% endif %}
+      {% if flight_options %}
+        <p class="muted">Godziny lokalne. Źródło <a href="https://aerodatabox.com/">AeroDataBox</a>.</p>
+        {% for flight in flight_options %}
+          <div class="flight-option">
+            <strong>{{ flight.number }} · {{ flight.origin }} → {{ flight.destination }}</strong>
+            <span>Wylot {{ flight.departure|replace('T', ' ') }}{% if flight.arrival %} · Przylot {{ flight.arrival|replace('T', ' ') }}{% endif %}</span>
+            <button type="submit" class="button-secondary" name="selected_flight" value="{{ flight.selection }}" formnovalidate>Wybierz lot {{ flight.number }}</button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    </fieldset>
+  {% endif %}
   <label>
         Miasto wyjazdu
         <select name="origin" required>
@@ -25,61 +103,14 @@
   </label>
   <label>
         Miasto docelowe
-        <select id="destination-select" name="destination" required disabled data-selected="{{ offer.get('destination', '') }}">
-          <option value="" disabled selected>Najpierw wybierz kraj</option>
+        {% set cities = country_cities.get(offer.get('country'), []) %}
+        <select id="destination-select" name="destination" required {% if not cities %}disabled{% endif %}>
+          <option value="" disabled {% if offer.get('destination') not in cities %}selected{% endif %}>{{ 'Wybierz miasto' if cities else 'Najpierw wybierz kraj' }}</option>
+          {% for city in cities %}
+            <option value="{{ city }}" {% if city == offer.get('destination') %}selected{% endif %}>{{ city }}</option>
+          {% endfor %}
         </select>
   </label>
-  <script>
-        (() => {
-          const COUNTRY_CITIES = {{ country_cities | tojson }};
-          const countrySelect = document.getElementById("country-select");
-          const destSelect = document.getElementById("destination-select");
-
-          function renderDestinations(preserveSelected = false) {
-            const selectedCountry = countrySelect.value;
-            const cities = selectedCountry ? (COUNTRY_CITIES[selectedCountry] || []) : [];
-            const desiredCity = preserveSelected ? (destSelect.dataset.selected || "") : "";
-
-            destSelect.innerHTML = "";
-
-            if (!selectedCountry) {
-              destSelect.disabled = true;
-              const opt = document.createElement("option");
-              opt.value = "";
-              opt.disabled = true;
-              opt.selected = true;
-              opt.textContent = "Najpierw wybierz kraj";
-              destSelect.appendChild(opt);
-              return;
-            }
-
-            destSelect.disabled = false;
-            const placeholder = document.createElement("option");
-            placeholder.value = "";
-            placeholder.disabled = true;
-            placeholder.selected = !desiredCity;
-            placeholder.textContent = cities.length ? "Wybierz miasto" : "Brak miast z lotniskiem";
-            destSelect.appendChild(placeholder);
-
-            for (const city of cities) {
-              const option = document.createElement("option");
-              option.value = city;
-              option.textContent = city;
-              if (city === desiredCity) {
-                option.selected = true;
-              }
-              destSelect.appendChild(option);
-            }
-          }
-
-          countrySelect.addEventListener("change", () => {
-            destSelect.dataset.selected = "";
-            renderDestinations(false);
-          });
-
-          renderDestinations(true);
-        })();
-  </script>
 
   <label>Data wyjazdu
     <input class="smart-date" type="{{ 'date' if offer.start_date else 'text' }}"
@@ -97,6 +128,8 @@
   <label>Liczba miejsc
     <input type="number" name="seats" min="1" step="1" value="{{ offer.seats or '' }}" required>
   </label>
+  {{ flight_details(offer, 'flight', 'Dane lotu wylotowego') }}
+  {{ flight_details(offer, 'return_flight', 'Dane lotu powrotnego') }}
   <label>Typ wyjazdu
     <select name="trip_type">
       {% for t in trip_types %}
@@ -105,9 +138,24 @@
     </select>
   </label>
   <div class="actions">
-    <button type="submit">Zapisz</button>
+    <button type="submit" name="action" value="save">Zapisz</button>
     <a class="link-muted" href="{{ url_for('admin') }}">Anuluj</a>
   </div>
 </form>
+<script>
+  (() => {
+    const citiesByCountry = {{ country_cities | tojson }};
+    const country = document.getElementById("country-select");
+    const destination = document.getElementById("destination-select");
+    country.addEventListener("change", () => {
+      const cities = citiesByCountry[country.value] || [];
+      const placeholder = new Option(cities.length ? "Wybierz miasto" : "Brak miast z lotniskiem", "");
+      placeholder.disabled = true;
+      destination.replaceChildren(placeholder, ...cities.map((city) => new Option(city, city)));
+      destination.value = "";
+      destination.disabled = cities.length === 0;
+    });
+  })();
+</script>
 </div>
 {% endblock %}

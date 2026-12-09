@@ -1,12 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Wycieczki — GoSolo{% endblock %}
-{% macro trip_card(o) %}
+{% macro trip_card(o, reason=None) %}
 <article class="card trip-card">
   <div class="trip-body">
     <div class="card-top"><span class="badge">{{ o.trip_type }}</span>{% if o.country %}<span class="muted">{{ o.country }}</span>{% endif %}</div>
     <h3>{{ o.origin }} → {{ o.destination }}</h3>
     <p class="meta">{{ o.start_date }} – {{ o.end_date }}</p>
     <p class="meta">{% if o.available_seats > 0 %}{{ o.available_seats }} z {{ o.seats }} miejsc wolnych{% else %}Brak wolnych miejsc{% endif %}</p>
+    {% if reason %}<p class="meta">{{ reason }}</p>{% endif %}
+    {% if o.flight_number %}
+      <p class="meta">Lot {{ o.flight_number }} · {{ o.flight_origin }} → {{ o.flight_destination }}</p>
+      <p class="meta">Wylot {{ o.flight_departure|replace('T', ' ') }}{% if o.flight_arrival %} · Przylot {{ o.flight_arrival|replace('T', ' ') }}{% endif %} (czas lokalny)</p>
+    {% endif %}
+    {% if o.return_flight_number %}
+      <p class="meta">Powrót {{ o.return_flight_number }} · {{ o.return_flight_origin }} → {{ o.return_flight_destination }}</p>
+      <p class="meta">Wylot {{ o.return_flight_departure|replace('T', ' ') }}{% if o.return_flight_arrival %} · Przylot {{ o.return_flight_arrival|replace('T', ' ') }}{% endif %} (czas lokalny)</p>
+    {% endif %}
     <div class="trip-bottom">
       <div><strong>{{ (o.price * 100)|round|int|pln }}</strong><small> za osobę</small></div>
       {% if o.available_seats > 0 %}
@@ -99,6 +108,8 @@
   </form>
 </section>
 
+{% include "advisor.html" %}
+
 {% if popular and not filters %}
 <section class="section" aria-labelledby="popular-title">
   <div class="section-head"><h2 id="popular-title">Najpopularniejsze</h2></div>
@@ -117,43 +128,4 @@
     <div class="empty-box"><p>Brak wycieczek spełniających te kryteria.</p></div>
   {% endif %}
 </section>
-{% if flight_status %}
-<section class="section" aria-labelledby="flights-title">
-  <div class="section-head"><h2 id="flights-title">Rozkład lotów</h2></div>
-  {% if flight_status == 'idle' %}
-    <p class="muted">Podaj miasto wylotu lub kod lotniska, kierunek i datę w polu „Wyjazd od”.</p>
-  {% elif flight_status == 'unconfigured' %}
-    <p class="muted">Rozkład pojawi się po skonfigurowaniu połączenia z dostawcą.</p>
-  {% elif flight_status == 'choose_airport' %}
-    <p class="muted">Wpisz dokładne miasto wylotu lub kod IATA, np. KRK.</p>
-  {% elif flight_status == 'unavailable' %}
-    <p class="muted">Rozkład jest chwilowo niedostępny. Spróbuj ponownie później.</p>
-  {% elif flight_status == 'partial' %}
-    <p class="muted">Część rozkładu jest chwilowo niedostępna.</p>
-  {% elif not flights %}
-    <p class="muted">Brak pasujących lotów w rozkładzie na wybraną datę.</p>
-  {% endif %}
-  {% if flights %}
-  <p class="flight-note muted">Źródło: <a href="https://aerodatabox.com/">AeroDataBox</a>. Godziny miejscowe. Godzinę wejścia na pokład sprawdź na karcie pokładowej.</p>
-  <div class="grid">
-    {% for flight in flights %}
-      <article class="card reservation-card">
-        <p class="eyebrow">{{ flight.number or 'Lot' }}{% if flight.airline %} · {{ flight.airline }}{% endif %}</p>
-        <h3>{{ flight.origin }} → {{ flight.destination }}</h3>
-        <p class="muted">{{ flight.origin_code }} → {{ flight.destination_code or '—' }}</p>
-        <dl class="details-list">
-          <div><dt>Planowany wylot</dt><dd>{{ flight.departure[:10] }} · {{ flight.departure_time }}</dd></div>
-          {% if flight.arrival_time %}
-            <div><dt>Planowany przylot</dt><dd>{{ flight.arrival_date }} · {{ flight.arrival_time }}</dd></div>
-          {% endif %}
-          {% if flight.terminal %}<div><dt>Terminal wylotu</dt><dd>{{ flight.terminal }}</dd></div>{% endif %}
-          {% if flight.gate %}<div><dt>Bramka</dt><dd>{{ flight.gate }}</dd></div>{% endif %}
-        </dl>
-        {% if flight.boarding %}<p class="badge status-confirmed">Trwa wejście na pokład</p>{% endif %}
-      </article>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
-{% endif %}
 {% endblock %}

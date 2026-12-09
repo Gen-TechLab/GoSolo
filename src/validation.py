@@ -1,12 +1,13 @@
 """Checks form data for offers (US03) and user registration."""
 import re
-from datetime import date
+from datetime import date, datetime
 from math import isfinite
 from .locations import (
     COUNTRIES,
     COUNTRY_CITIES,
     ORIGIN_CITIES,
     get_city_iata_codes,
+    get_iata_location,
     normalize_text,
 )
 
@@ -18,6 +19,7 @@ _ALLOWED_DESTINATIONS_BY_COUNTRY = {
     country: {normalize_text(city): city for city in cities}
     for country, cities in COUNTRY_CITIES.items()
 }
+_FLIGHT_FIELDS = ("number", "origin", "destination", "departure", "arrival")
 
 
 
@@ -134,7 +136,34 @@ def validate_offer(form, require_future=False):
         "seats": seats,
         "trip_type": trip_type,
     }
+    _validate_flight(form, data, errors, "flight", "Lot wylotowy", origin_codes, dest_codes, start_date)
+    return_code = form.get("return_flight_destination", "").strip().upper()
+    return_location = get_iata_location(return_code)
+    return_destinations = [return_code] if return_location and return_location[0] == "Polska" else []
+    _validate_flight(form, data, errors, "return_flight", "Lot powrotny", dest_codes, return_destinations, end_date)
     return data, errors
+
+
+def _validate_flight(form, data, errors, prefix, label, origins, destinations, departure_date):
+    flight = {field: form.get(f"{prefix}_{field}", "").strip() for field in _FLIGHT_FIELDS}
+    for field in ("number", "origin", "destination"):
+        flight[field] = flight[field].upper()
+    data.update({f"{prefix}_{field}": value for field, value in flight.items()})
+    if not any(flight.values()):
+        return
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9 -]{1,14}", flight["number"]):
+        errors.append(f"{label} — podaj poprawny numer lotu.")
+    if flight["origin"] not in origins or flight["destination"] not in destinations:
+        errors.append(f"{label} — lotniska muszą odpowiadać trasie wybranej w ofercie.")
+    try:
+        departure = datetime.fromisoformat(flight["departure"])
+        arrival = datetime.fromisoformat(flight["arrival"]) if flight["arrival"] else None
+        if (departure.tzinfo or departure.isoformat(timespec="minutes") != flight["departure"]
+                or departure.date().isoformat() != departure_date
+                or (arrival and (arrival.tzinfo or arrival.isoformat(timespec="minutes") != flight["arrival"]))):
+            raise ValueError
+    except ValueError:
+        errors.append(f"{label} — sprawdź godziny lokalne i datę wylotu.")
 
 
 def validate_registration(form):

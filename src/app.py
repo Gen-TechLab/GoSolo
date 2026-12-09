@@ -10,11 +10,17 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import urlparse
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from itsdangerous import BadData
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
-from .flights import origin_matches, search_flights
-from .locations import COUNTRIES, destination_matches, normalize_text, COUNTRY_CODES, COUNTRY_CITIES, ORIGIN_CITIES
+from .flights import origin_matches
+from .locations import (
+    COUNTRIES, COUNTRY_CODES, COUNTRY_CITIES, ORIGIN_CITIES,
+    destination_matches, normalize_text,
+)
+from .offer_flights import apply_flight, default_query, find_offer_flights, selection_serializer
+from .recommendations import MAX_PROMPT_LENGTH, RecommendationsUnavailable, recommend
 from .validation import TRIP_TYPES, validate_offer, validate_registration, validate_search_dates
 
 mimetypes.add_type("image/webp", ".webp")
@@ -59,7 +65,7 @@ def inject_location_data():
     }
 
 # ---------- US01: catalog for clients ----------
-@app.route("/")
+@app.route("/", methods=["GET", "POST"])
 def catalog():
     filters = request.args
     today_iso = date.today().isoformat()
@@ -109,9 +115,33 @@ def catalog():
         and (price is None or Decimal(str(offer["price"])) <= price)
         and (filters.get("available") != "1" or offer["available_seats"] > 0)
     ]
-    flight_status, flights = search_flights(
-        origin, destination, start_norm, os.environ.get("AERODATABOX_API_KEY", "").strip()
-    )
+    ai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    preferences, recommendations, ai_error = "", None, ""
+    diagnostic = ""
+    status = 200
+    if request.method == "POST":
+        request.max_content_length = 8192
+        preferences = request.form.get("preferences", "").strip()
+        if not 1 <= len(preferences) <= MAX_PROMPT_LENGTH:
+            ai_error, status = "Opisz swój wyjazd w maksymalnie 600 znakach.", 400
+        elif not ai_key:
+            ai_error, status = "Doradca AI jest chwilowo niedostępny.", 503
+            diagnostic = "OPENAI_API_KEY not configured"
+        else:
+            try:
+                recommendations = recommend(preferences, offers, ai_key)
+            except RecommendationsUnavailable as exc:
+                diagnostic = exc.diagnostic
+                ai_error = {
+                    "credentials": "OpenAI odrzuciło klucz API. Sprawdź konfigurację doradcy.",
+                    "permissions": "OpenAI odmówiło dostępu. Sprawdź uprawnienia do Responses API i GPT-5 mini.",
+                    "billing": "Wyczerpano środki lub limit wydatków OpenAI API.",
+                    "rate_limit": "Przekroczono limit zapytań do OpenAI. Spróbuj ponownie za chwilę.",
+                }.get(exc.reason, "Doradca AI jest chwilowo niedostępny. Spróbuj ponownie później.")
+                status = 503
+    headers = {}
+    if diagnostic and request.remote_addr in ("127.0.0.1", "::1"):
+        headers["X-GoSolo-AI-Status"] = diagnostic
     return render_template(
         "catalog.html",
         offers=offers,
@@ -119,9 +149,12 @@ def catalog():
         filters=filters,
         today_iso=today_iso,
         origin_warning=origin_warning,
-        flight_status=flight_status,
-        flights=flights,
-    )
+        ai_enabled=bool(ai_key),
+        ai_error=ai_error,
+        preferences=preferences[:MAX_PROMPT_LENGTH],
+        max_prompt_length=MAX_PROMPT_LENGTH,
+        recommendations=recommendations,
+    ), status, headers
 
 
 @app.route("/offers/<int:offer_id>/reserve", methods=["GET", "POST"])
@@ -300,17 +333,61 @@ def payment_status(reservation_id):
 @app.route("/admin/new", methods=["GET", "POST"])
 @login_required
 def new_offer():
-    tomorrow_iso = (date.today() + timedelta(days=1)).isoformat()
+    tomorrow = date.today() + timedelta(days=1)
     data, errors = {"origin": "Warszawa"}, []
+    flight_query, flight_options, flight_status = default_query("outbound", data), [], None
+    if "flight_search_token" not in session:
+        session["flight_search_token"] = token_urlsafe()
     if request.method == "POST":
-        data, errors = validate_offer(request.form, require_future=True)
-        if not errors:
-            db.add_offer(data)
-            flash("Dodano ofertę.")
-            return redirect(url_for("admin"))
+        action = request.form.get("action")
+        selection = request.form.get("selected_flight")
+        if action in ("search_flights", "outbound_mode", "return_mode") or selection:
+            token = request.form.get("flight_search_token", "")
+            if not compare_digest(session["flight_search_token"].encode(), token.encode()):
+                abort(400)
+            data = request.form.to_dict()
+            direction = "return" if request.form.get("search_direction") == "return" else "outbound"
+            flight_query = default_query(direction, data)
+            if selection:
+                serializer = selection_serializer(app.secret_key, token)
+                try:
+                    flight = serializer.loads(selection, max_age=900)
+                except BadData:
+                    flight_status = "selection_expired"
+                else:
+                    number = apply_flight(data, flight, tomorrow)
+                    if number:
+                        flight_status = "selected"
+                        flight_query = default_query(flight["direction"], data)
+                        flash(f"Wybrano lot {number}.")
+                    else:
+                        flight_status = "selection_invalid"
+            elif action == "search_flights":
+                flight_query.update(
+                    origin=request.form.get("search_origin", "").strip(),
+                    destination=request.form.get(
+                        "search_return_destination" if direction == "return" else "search_destination", ""
+                    ).strip(),
+                    date=request.form.get("search_date", "").strip(),
+                )
+                flight_status, options = find_offer_flights(
+                    flight_query, tomorrow, data, os.environ.get("AERODATABOX_API_KEY", "").strip()
+                )
+                serializer = selection_serializer(app.secret_key, token)
+                flight_options = [{**flight, "selection": serializer.dumps(flight)} for flight in options]
+            else:
+                flight_query = default_query("return" if action == "return_mode" else "outbound", data)
+        else:
+            flight_query = default_query(request.form.get("search_direction"), request.form)
+            data, errors = validate_offer(request.form, require_future=True)
+            if not errors:
+                db.add_offer(data)
+                flash("Dodano ofertę.")
+                return redirect(url_for("admin"))
     return render_template("offer_form.html", offer=data, errors=errors,
-                           trip_types=TRIP_TYPES, tomorrow_iso=tomorrow_iso,
-                           title="Nowa oferta")
+                           trip_types=TRIP_TYPES, tomorrow_iso=tomorrow.isoformat(),
+                           flight_query=flight_query, flight_options=flight_options,
+                           flight_status=flight_status, title="Nowa oferta")
 
 
 @app.route("/admin/<int:offer_id>/edit", methods=["GET", "POST"])

@@ -270,6 +270,16 @@ for _country_name in COUNTRIES:
     COUNTRY_CITIES[_country_name] = sorted(_by_city.keys(), key=normalize_text)
 
 ORIGIN_CITIES: list[str] = COUNTRY_CITIES.get("Polska", [])
+_IATA_LOCATIONS = {
+    code: location
+    for location, codes in _CITY_IATA_MAP.items()
+    for code in codes
+}
+
+
+def get_iata_location(code):
+    """Return the offer form's country and city for a supported airport."""
+    return _IATA_LOCATIONS.get(code)
 
 
 def get_city_iata_codes(country_name: str, city_name: str) -> list[str]:
