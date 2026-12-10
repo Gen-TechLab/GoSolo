@@ -3,6 +3,59 @@ import os
 import sqlite3
 from contextlib import closing
 from decimal import Decimal
+from datetime import date
+
+_BASE_TAGS_BY_TRIP_TYPE = {
+    "plażowy": ["plaża", "morze", "relaks", "słońce", "wypoczynek"],
+    "miejski": ["zwiedzanie", "miasto", "kultura", "spacer", "weekend"],
+    "aktywny": ["aktywnie", "przygoda", "natura", "ruch", "wyzwanie"],
+}
+
+_ISLAND_KEYWORDS = ("wyspa", "kreta", "korfu", "rodos", "santorini", "teneryfa", "sylt", "majorka", "cypr", "malta")
+_MOUNTAIN_KEYWORDS = ("góry", "tatry", "alpy", "poprad", "sälen", "trysil", "zakopane", "dolomity")
+_NORTH_KEYWORDS = ("islandia", "reykjavik", "norwegia", "oslo", "bergen", "trondheim", "tromsø", "finlandia", "rovaniemi", "szwecja", "dania")
+
+
+
+def normalize_tags_csv(raw_tags, max_tags=8):
+    if not raw_tags:
+        return ""
+    parts = raw_tags if isinstance(raw_tags, (list, tuple, set)) else str(raw_tags).split(",")
+    cleaned = []
+    seen = set()
+    for part in parts:
+        tag = " ".join(str(part).strip().lower().split())
+        if not tag or len(tag) > 30 or tag in seen:
+            continue
+        seen.add(tag)
+        cleaned.append(tag)
+        if len(cleaned) >= max_tags:
+            break
+    return ", ".join(cleaned)
+
+
+def infer_offer_tags(destination="", country="", trip_type="", start_date="", end_date=""):
+    tags = list(_BASE_TAGS_BY_TRIP_TYPE.get((trip_type or "").strip().lower(), ["podróż", "wyjazd"]))
+    haystack = f"{destination or ''} {country or ''}".lower()
+
+    if any(k in haystack for k in _ISLAND_KEYWORDS):
+        tags.append("wyspa")
+    if any(k in haystack for k in _MOUNTAIN_KEYWORDS):
+        tags.extend(["góry", "szlaki"])
+    if any(k in haystack for k in _NORTH_KEYWORDS):
+        tags.extend(["północ", "natura"])
+
+    try:
+        if start_date and end_date:
+            days = (date.fromisoformat(end_date) - date.fromisoformat(start_date)).days
+            if 0 < days <= 4:
+                tags.append("krótki wyjazd")
+            elif days >= 7:
+                tags.append("urlop")
+    except ValueError:
+        pass
+
+    return normalize_tags_csv(tags)
 
 
 DB_PATH = os.environ.get("DATABASE", "gosolo.db")
@@ -17,6 +70,14 @@ SAMPLE_OFFERS = [
     ("Kraków", "Rzym", "Włochy", "2027-04-02", "2027-04-06", 2100, 15, "miejski"),
     ("Katowice", "Poprad", "Słowacja", "2027-07-05", "2027-07-12", 1800, 12, "aktywny"),
 ]
+
+AVAILABLE_OFFERS = """
+    SELECT offers.*, seats - COALESCE((
+        SELECT SUM(participants) FROM reservations
+        WHERE offer_id = offers.id AND status != 'cancelled'
+    ), 0) AS available_seats
+    FROM offers
+"""
 
 
 def get_conn():
@@ -58,7 +119,8 @@ def init_db():
             end_date                  TEXT    NOT NULL,
             price                     REAL    NOT NULL,
             seats                     INTEGER NOT NULL,
-            trip_type                 TEXT    NOT NULL
+            trip_type                 TEXT    NOT NULL,
+            tags                      TEXT    NOT NULL DEFAULT ''
         )
         """
     )
@@ -89,7 +151,11 @@ def init_db():
             if separator and country.strip() and city.strip():
                 conn.execute(
                     "UPDATE offers SET country = ?, destination = ? WHERE id = ?",
-                    (country.strip(), "Poprad" if offer["destination"] == "Słowacja - Tatry" else city.strip(), offer["id"]),
+                    (
+                        country.strip(),
+                        "Poprad" if offer["destination"] == "Słowacja - Tatry" else city.strip(),
+                        offer["id"],
+                    ),
                 )
 
     if not _has_column(conn, "offers", "origin_airport_codes"):
@@ -97,7 +163,10 @@ def init_db():
 
     if not _has_column(conn, "offers", "destination_airport_codes"):
         conn.execute("ALTER TABLE offers ADD COLUMN destination_airport_codes TEXT NOT NULL DEFAULT ''")
-        
+
+    if not _has_column(conn, "offers", "tags"):
+        conn.execute("ALTER TABLE offers ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+
     for column in _FLIGHT_FIELDS:
         if not _has_column(conn, "offers", column):
             conn.execute(f"ALTER TABLE offers ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
@@ -126,8 +195,23 @@ def init_db():
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             SAMPLE_OFFERS,
         )
+
+    for offer in conn.execute(
+        "SELECT id, destination, country, trip_type, start_date, end_date, tags FROM offers"
+    ).fetchall():
+        if not (offer["tags"] or "").strip():
+            auto_tags = infer_offer_tags(
+                offer["destination"],
+                offer["country"],
+                offer["trip_type"],
+                offer["start_date"],
+                offer["end_date"],
+            )
+            conn.execute("UPDATE offers SET tags = ? WHERE id = ?", (auto_tags, offer["id"]))
+
     conn.commit()
     conn.close()
+
 
 
 def create_user(email, password_hash):
@@ -165,21 +249,30 @@ def get_offer(offer_id):
 
 
 def add_offer(data):
+    resolved_tags = normalize_tags_csv(data.get("tags")) or infer_offer_tags(
+        data.get("destination", ""),
+        data.get("country", ""),
+        data.get("trip_type", ""),
+        data.get("start_date", ""),
+        data.get("end_date", ""),
+    )
     payload = {
         **dict.fromkeys(_FLIGHT_FIELDS),
         "origin_airport_codes": "",
         "destination_airport_codes": "",
+        "tags": resolved_tags,
         **data,
+        "tags": resolved_tags,
     }
     conn = get_conn()
     conn.execute(
         "INSERT INTO offers ("
         "origin, origin_airport_codes, destination, destination_airport_codes, "
-        "country, start_date, end_date, price, seats, trip_type, "
+        "country, start_date, end_date, price, seats, trip_type, tags, "
         + ", ".join(_FLIGHT_FIELDS) +
         ") VALUES ("
         ":origin, :origin_airport_codes, :destination, :destination_airport_codes, "
-        ":country, :start_date, :end_date, :price, :seats, :trip_type, "
+        ":country, :start_date, :end_date, :price, :seats, :trip_type, :tags, "
         + ", ".join(f"COALESCE(:{field}, '')" for field in _FLIGHT_FIELDS) +
         ")",
         payload,
@@ -189,11 +282,20 @@ def add_offer(data):
 
 
 def update_offer(offer_id, data):
+    resolved_tags = normalize_tags_csv(data.get("tags")) or infer_offer_tags(
+        data.get("destination", ""),
+        data.get("country", ""),
+        data.get("trip_type", ""),
+        data.get("start_date", ""),
+        data.get("end_date", ""),
+    )
     payload = {
         **dict.fromkeys(_FLIGHT_FIELDS),
         "origin_airport_codes": "",
         "destination_airport_codes": "",
+        "tags": resolved_tags,
         **data,
+        "tags": resolved_tags,
         "id": offer_id,
     }
     conn = get_conn()
@@ -209,6 +311,7 @@ def update_offer(offer_id, data):
         "price = :price, "
         "seats = :seats, "
         "trip_type = :trip_type, "
+        "tags = :tags, "
         + ", ".join(f"{field} = COALESCE(:{field}, {field})" for field in _FLIGHT_FIELDS) +
         " WHERE id = :id AND :seats >= COALESCE(("
         "SELECT SUM(participants) FROM reservations WHERE offer_id = :id AND status != 'cancelled'"
@@ -219,7 +322,6 @@ def update_offer(offer_id, data):
     conn.close()
     return result.rowcount == 1
 
-
 def delete_offer(offer_id):
     with closing(get_conn()) as conn, conn:
         result = conn.execute(
@@ -228,14 +330,6 @@ def delete_offer(offer_id):
         )
         return result.rowcount == 1
 
-
-AVAILABLE_OFFERS = """
-    SELECT offers.*, seats - COALESCE((
-        SELECT SUM(participants) FROM reservations
-        WHERE offer_id = offers.id AND status != 'cancelled'
-    ), 0) AS available_seats
-    FROM offers
-"""
 
 
 def catalog_offers():

@@ -137,6 +137,12 @@
       {% endfor %}
     </select>
   </label>
+  <label>Tagi nastroju (opcjonalnie, po przecinku)
+    <input type="text" name="tags" maxlength="200"
+           placeholder="np. relaks, plaża, słońce"
+           value="{{ offer.get('tags', '') }}">
+  </label>
+
   <div class="actions">
     <button type="submit" name="action" value="save">Zapisz</button>
     <a class="link-muted" href="{{ url_for('admin') }}">Anuluj</a>

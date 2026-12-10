@@ -10,6 +10,7 @@ from .locations import (
     get_iata_location,
     normalize_text,
 )
+from .db import infer_offer_tags, normalize_tags_csv
 
 TRIP_TYPES = ["plażowy", "aktywny", "miejski"]
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -113,6 +114,15 @@ def validate_offer(form, require_future=False):
     resolved_destination = canonical_destination or raw_destination
     resolved_country = canonical_country or raw_country
 
+    raw_tags = form.get("tags", "").strip()
+    resolved_tags = normalize_tags_csv(raw_tags) or infer_offer_tags(
+        resolved_destination,
+        resolved_country,
+        trip_type,
+        start_date,
+        end_date,
+    )
+
     origin_codes = (
         get_city_iata_codes("Polska", resolved_origin)
         if canonical_origin
@@ -135,7 +145,9 @@ def validate_offer(form, require_future=False):
         "price": price,
         "seats": seats,
         "trip_type": trip_type,
+        "tags": resolved_tags,
     }
+    
     _validate_flight(form, data, errors, "flight", "Lot wylotowy", origin_codes, dest_codes, start_date)
     return_code = form.get("return_flight_destination", "").strip().upper()
     return_location = get_iata_location(return_code)

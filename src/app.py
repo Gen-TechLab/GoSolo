@@ -20,8 +20,10 @@ from .locations import (
     destination_matches, normalize_text,
 )
 from .offer_flights import apply_flight, default_query, find_offer_flights, selection_serializer
-from .recommendations import MAX_PROMPT_LENGTH, RecommendationsUnavailable, recommend
+from .recommendations import MAX_PROMPT_LENGTH, RecommendationsUnavailable, recommend, recommend_by_tags
 from .validation import TRIP_TYPES, validate_offer, validate_registration, validate_search_dates
+
+
 
 mimetypes.add_type("image/webp", ".webp")
 app = Flask(__name__, root_path=str(Path(__file__).resolve().parent))
@@ -125,20 +127,24 @@ def catalog():
         if not 1 <= len(preferences) <= MAX_PROMPT_LENGTH:
             ai_error, status = "Opisz swój wyjazd w maksymalnie 600 znakach.", 400
         elif not ai_key:
-            ai_error, status = "Doradca AI jest chwilowo niedostępny.", 503
-            diagnostic = "OPENAI_API_KEY not configured"
+            diagnostic = "OPENAI_API_KEY not configured; tag fallback"
+            recommendations = recommend_by_tags(preferences, offers)
+            if not recommendations:
+                ai_error, status = "Doradca AI jest chwilowo niedostępny.", 503
         else:
             try:
                 recommendations = recommend(preferences, offers, ai_key)
             except RecommendationsUnavailable as exc:
-                diagnostic = exc.diagnostic
-                ai_error = {
-                    "credentials": "OpenAI odrzuciło klucz API. Sprawdź konfigurację doradcy.",
-                    "permissions": "OpenAI odmówiło dostępu. Sprawdź uprawnienia do Responses API i GPT-5 mini.",
-                    "billing": "Wyczerpano środki lub limit wydatków OpenAI API.",
-                    "rate_limit": "Przekroczono limit zapytań do OpenAI. Spróbuj ponownie za chwilę.",
-                }.get(exc.reason, "Doradca AI jest chwilowo niedostępny. Spróbuj ponownie później.")
-                status = 503
+                diagnostic = f"{exc.diagnostic}; tag fallback" if exc.diagnostic else "tag fallback"
+                recommendations = recommend_by_tags(preferences, offers)
+                if not recommendations:
+                    ai_error = {
+                        "credentials": "OpenAI odrzuciło klucz API. Sprawdź konfigurację doradcy.",
+                        "permissions": "OpenAI odmówiło dostępu. Sprawdź uprawnienia do Responses API i GPT-5 mini.",
+                        "billing": "Wyczerpano środki lub limit wydatków OpenAI API.",
+                        "rate_limit": "Przekroczono limit zapytań do OpenAI. Spróbuj ponownie za chwilę.",
+                    }.get(exc.reason, "Doradca AI jest chwilowo niedostępny. Spróbuj ponownie później.")
+                    status = 503
     headers = {}
     if diagnostic and request.remote_addr in ("127.0.0.1", "::1"):
         headers["X-GoSolo-AI-Status"] = diagnostic
@@ -149,7 +155,7 @@ def catalog():
         filters=filters,
         today_iso=today_iso,
         origin_warning=origin_warning,
-        ai_enabled=bool(ai_key),
+        ai_enabled=True,
         ai_error=ai_error,
         preferences=preferences[:MAX_PROMPT_LENGTH],
         max_prompt_length=MAX_PROMPT_LENGTH,

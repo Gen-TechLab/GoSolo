@@ -253,3 +253,19 @@ def test_agent_records_deposit_and_customer_sees_balance(client):
     agent.post(path, data={"status": "paid"})
     assert db.list_reservations()[0]["deposit_grosz"] is None
     assert "Opłacona" in client.get("/my-reservations").get_data(as_text=True)
+
+def test_add_offer_saves_custom_and_auto_tags(agent):
+    agent.post("/admin/new", data={**GOOD, "tags": "Relaks, plaża, relaks,  słońce "})
+    created = next(o for o in db.list_offers() if o["destination"] == "Heraklion")
+    assert created["tags"] == "relaks, plaża, słońce"
+
+    auto_data = {
+        **GOOD,
+        "destination": "Rzym",
+        "country": "Włochy",
+        "trip_type": "miejski",
+        "tags": "",
+    }
+    agent.post("/admin/new", data=auto_data)
+    auto_offer = next(o for o in db.list_offers() if o["destination"] == "Rzym" and o["id"] != 2)
+    assert "zwiedzanie" in auto_offer["tags"]
