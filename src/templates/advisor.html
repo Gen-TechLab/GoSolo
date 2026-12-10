@@ -1,0 +1,43 @@
+<details class="assistant" id="doradca" {% if ai_error or preferences or recommendations is not none and recommendations is defined %}open{% endif %}>
+  <summary class="assistant-launcher">Doradca AI</summary>
+  <section class="assistant-panel" aria-labelledby="advisor-title">
+    <header class="assistant-header">
+      <h2 id="advisor-title" class="assistant-grip">Doradca podróży AI</h2>
+      <button type="button" class="assistant-control" data-move-assistant hidden aria-label="Przenieś okno na drugą stronę" title="Przenieś na drugą stronę">↔</button>
+      <button type="button" class="assistant-control" data-close-assistant hidden aria-label="Zwiń doradcę" title="Zwiń doradcę">−</button>
+    </header>
+    <div class="assistant-log" role="log" aria-label="Rozmowa z doradcą">
+      <p class="assistant-bubble">Opisz swój wyjazd. Dobiorę dostępne wycieczki z katalogu GoSolo.</p>
+      <div data-advisor-response>
+        {% if preferences %}<p class="assistant-bubble assistant-user">{{ preferences }}</p>{% endif %}
+        {% if ai_error %}
+          <p class="assistant-bubble error" role="alert">{{ ai_error }}</p>
+        {% elif not ai_enabled %}
+          <p class="assistant-bubble muted">Doradca AI jest chwilowo niedostępny.</p>
+        {% elif recommendations %}
+          <ul class="assistant-results">
+            {% for offer, reason in recommendations %}
+              <li class="assistant-bubble">
+                <strong>{{ offer.origin }} → {{ offer.destination }}</strong>
+                <p>{{ offer.start_date }} – {{ offer.end_date }} · {{ (offer.price * 100)|round|int|pln }} / os.</p>
+                <p>{{ reason }}</p>
+                <a class="assistant-offer" href="{{ url_for('reserve_offer', offer_id=offer.id) }}">Zarezerwuj</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% elif recommendations is defined and recommendations is not none %}
+          <p class="assistant-bubble">Brak dostępnych ofert pasujących do opisu.</p>
+        {% endif %}
+      </div>
+    </div>
+    {% if ai_enabled %}
+      <form class="assistant-form" method="post" action="{{ url_for('catalog', _anchor='doradca') }}">
+        <label for="assistant-preferences">Jakiego wyjazdu szukasz?</label>
+        <textarea id="assistant-preferences" name="preferences" rows="2" maxlength="{{ max_prompt_length }}" required
+                  placeholder="Np. weekend we Włoszech do 2500 zł">{{ preferences if ai_error else '' }}</textarea>
+        <button type="submit">Wyślij</button>
+      </form>
+    {% endif %}
+  </section>
+</details>
+<script src="{{ url_for('static', filename='advisor.js') }}" defer></script>

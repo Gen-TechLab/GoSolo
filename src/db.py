@@ -6,6 +6,11 @@ from decimal import Decimal
 
 
 DB_PATH = os.environ.get("DATABASE", "gosolo.db")
+_FLIGHT_FIELDS = tuple(
+    f"{prefix}_{field}"
+    for prefix in ("flight", "return_flight")
+    for field in ("number", "origin", "destination", "departure", "arrival")
+)
 
 SAMPLE_OFFERS = [
     ("Warszawa", "Split", "Chorwacja", "2027-06-10", "2027-06-17", 2900, 20, "plażowy"),
@@ -93,6 +98,10 @@ def init_db():
     if not _has_column(conn, "offers", "destination_airport_codes"):
         conn.execute("ALTER TABLE offers ADD COLUMN destination_airport_codes TEXT NOT NULL DEFAULT ''")
         
+    for column in _FLIGHT_FIELDS:
+        if not _has_column(conn, "offers", column):
+            conn.execute(f"ALTER TABLE offers ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+
     if not _has_column(conn, "reservations", "payment_status"):
         conn.execute(
             "ALTER TABLE reservations ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid' "
@@ -157,6 +166,7 @@ def get_offer(offer_id):
 
 def add_offer(data):
     payload = {
+        **dict.fromkeys(_FLIGHT_FIELDS),
         "origin_airport_codes": "",
         "destination_airport_codes": "",
         **data,
@@ -165,10 +175,12 @@ def add_offer(data):
     conn.execute(
         "INSERT INTO offers ("
         "origin, origin_airport_codes, destination, destination_airport_codes, "
-        "country, start_date, end_date, price, seats, trip_type"
+        "country, start_date, end_date, price, seats, trip_type, "
+        + ", ".join(_FLIGHT_FIELDS) +
         ") VALUES ("
         ":origin, :origin_airport_codes, :destination, :destination_airport_codes, "
-        ":country, :start_date, :end_date, :price, :seats, :trip_type"
+        ":country, :start_date, :end_date, :price, :seats, :trip_type, "
+        + ", ".join(f"COALESCE(:{field}, '')" for field in _FLIGHT_FIELDS) +
         ")",
         payload,
     )
@@ -178,6 +190,7 @@ def add_offer(data):
 
 def update_offer(offer_id, data):
     payload = {
+        **dict.fromkeys(_FLIGHT_FIELDS),
         "origin_airport_codes": "",
         "destination_airport_codes": "",
         **data,
@@ -195,8 +208,9 @@ def update_offer(offer_id, data):
         "end_date = :end_date, "
         "price = :price, "
         "seats = :seats, "
-        "trip_type = :trip_type "
-        "WHERE id = :id AND :seats >= COALESCE(("
+        "trip_type = :trip_type, "
+        + ", ".join(f"{field} = COALESCE(:{field}, {field})" for field in _FLIGHT_FIELDS) +
+        " WHERE id = :id AND :seats >= COALESCE(("
         "SELECT SUM(participants) FROM reservations WHERE offer_id = :id AND status != 'cancelled'"
         "), 0)",
         payload,

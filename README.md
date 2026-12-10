@@ -40,6 +40,17 @@ Otwórz <http://127.0.0.1:5000>. Przy pierwszym uruchomieniu aplikacja tworzy pl
 
 Domyślne dane agenta służą do uruchomienia lokalnego. Można je zmienić zmiennymi środowiskowymi `AGENT_LOGIN` i `AGENT_PASSWORD`.
 
+### Doradca podróży AI
+
+Doradca korzysta z GPT-5 mini przez OpenAI Responses API. Ustaw `OPENAI_API_KEY` przed uruchomieniem GoSolo:
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host "Klucz OpenAI API"
+.\venv\Scripts\python.exe -m src.app
+```
+
+W katalogu otwórz **Doradca AI** w prawym dolnym rogu i opisz preferencje. Okno można przesuwać za nagłówek lub przenieść na drugą stronę przyciskiem ze strzałkami. Do API trafia opis oraz dane dostępnych ofert, a aplikacja pokazuje do trzech dopasowań. W razie braku klucza lub awarii API standardowe filtry katalogu działają dalej.
+
 ### Rozkład lotów
 
 Włącz [AeroDataBox w RapidAPI](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) i ustaw klucz w zmiennej środowiskowej `AERODATABOX_API_KEY` przed uruchomieniem aplikacji. W PowerShell:
@@ -49,7 +60,7 @@ $env:AERODATABOX_API_KEY = Read-Host "Klucz RapidAPI"
 .\venv\Scripts\python.exe -m src.app
 ```
 
-W katalogu wpisz miasto lub kod IATA wylotu (np. `KRK`), miasto lub kraj docelowy oraz datę w polu **Wyjazd od**. Rozkład pokazuje do 20 pasujących bezpośrednich lotów z wybranego dnia, z czasami lokalnymi oraz terminalem i bramką, gdy dostawca je podaje. GoSolo przez pięć minut przechowuje w pamięci rozkład danego lotniska i przedziału czasu. Zakres przyszłych dat zależy od planu i pokrycia danych AeroDataBox.
+W panelu agenta wybierz **Dodaj ofertę**, podaj miasto lub kod IATA wylotu, kierunek oraz datę i kliknij **Szukaj lotów**. Przycisk **Wybierz lot** uzupełnia trasę, numer i lokalne godziny. Następnie kliknij **Lot powrotny**, podaj późniejszą datę i w razie potrzeby zmień miasto lub lotnisko powrotu w Polsce. Wybór lotu powrotnego uzupełnia też datę powrotu. Cena i liczba miejsc pozostają edytowalne do zapisu oferty. Publiczny katalog wyświetla zapisane dane obu lotów. Zakres przyszłych dat zależy od planu i pokrycia danych AeroDataBox.
 
 Testy uruchom w katalogu repozytorium poleceniem `.\venv\Scripts\python.exe -m pytest` w Windows albo `./venv/bin/python -m pytest` w macOS i Linux.
 
