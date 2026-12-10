@@ -45,6 +45,44 @@ def test_ai_outage_preserves_catalog(client, monkeypatch):
 
     monkeypatch.setattr(recommendations, "urlopen", unavailable)
     response = client.post("/", data={"preferences": "Włochy"})
+    assert response.status_code == 200
+    assert "Kraków → Rzym" in response.get_data(as_text=True)
+    assert client.get("/?destination=Włochy").status_code == 200
+
+
+def test_ai_outage_without_matching_tags_returns_503(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-key")
+
+    def unavailable(*_args, **_kwargs):
+        raise URLError("unavailable")
+
+    monkeypatch.setattr(recommendations, "urlopen", unavailable)
+    response = client.post("/", data={"preferences": "nieistniejacy_kierunek_xyz"})
     assert response.status_code == 503
     assert "Doradca AI jest chwilowo niedostępny" in response.get_data(as_text=True)
+
+
+def test_ai_outage_falls_back_to_tags_only_existing_available_offers(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-key")
+    db.create_reservation(1, 20)
+
+    def unavailable(*_args, **_kwargs):
+        raise URLError("unavailable")
+
+    monkeypatch.setattr(recommendations, "urlopen", unavailable)
+    response = client.post("/", data={"preferences": "zwiedzanie i miasto"})
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    results_part = page.split('class="assistant-results"', 1)[1].split("</ul>", 1)[0]
+    assert "Dopasowano na podstawie tagów:" in results_part
+    assert "Kraków → Rzym" in results_part
+    assert "Warszawa → Split" not in results_part
     assert client.get("/?destination=Włochy").status_code == 200
+
+
+def test_missing_ai_key_uses_tag_fallback(client):
+    response = client.post("/", data={"preferences": "zwiedzanie i miasto"})
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "Kraków → Rzym" in page
+    assert "Dopasowano na podstawie tagów:" in page

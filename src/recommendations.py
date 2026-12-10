@@ -4,7 +4,7 @@ import logging
 import re
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-
+import unicodedata
 
 MODEL = "gpt-5-mini"
 MAX_PROMPT_LENGTH = 600
@@ -124,3 +124,85 @@ def recommend(prompt, offers, api_key):
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         _LOGGER.warning("OpenAI recommendations failed (%s)", type(exc).__name__)
         raise RecommendationsUnavailable(diagnostic=type(exc).__name__) from exc
+
+
+_MOOD_SYNONYMS = {
+    "relaks": ("relaks", "wypoczynek", "spokoj", "spokojny", "odpoczynek", "chill"),
+    "plaza": ("plaza", "plaża", "morze", "slonce", "słońce", "opalanie", "wybrzeze"),
+    "zwiedzanie": ("zwiedzanie", "miasto", "kultura", "zabytki", "muzea", "spacer", "weekend"),
+    "aktywnie": ("aktywnie", "aktywny", "przygoda", "natura", "ruch", "sport", "wyzwanie", "gory", "góry", "szlaki"),
+    "wyspa": ("wyspa", "wyspy", "kreta", "korfu", "rodos", "santorini", "teneryfa"),
+    "polnoc": ("polnoc", "północ", "skandynawia", "zima", "snicg", "śnieg", "zorza"),
+    "urlop": ("urlop", "wakacje", "tydzien", "tydzień"),
+    "krotki wyjazd": ("krotki wyjazd", "krótki wyjazd", "weekend", "kilka dni"),
+}
+
+def _norm_tag_text(value):
+    text = (value or "").replace("ł", "l").replace("Ł", "L")
+    decomposed = unicodedata.normalize("NFKD", text)
+    cleaned = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(cleaned.casefold().split())
+
+
+def recommend_by_tags(prompt, offers):
+    """Fallback recommendation using offer tags when AI is unavailable."""
+    catalog = {
+        offer["id"]: offer
+        for offer in offers
+        if offer["available_seats"] > 0
+    }
+    if not catalog:
+        return []
+
+    norm_prompt = _norm_tag_text(prompt)
+    prompt_tokens = {tok for tok in norm_prompt.replace(",", " ").split() if len(tok) >= 2}
+    if not prompt_tokens:
+        return []
+
+    matched_concepts = set()
+    for concept, keywords in _MOOD_SYNONYMS.items():
+        if any(_norm_tag_text(kw) in norm_prompt or _norm_tag_text(kw) in prompt_tokens for kw in keywords):
+            matched_concepts.add(concept)
+
+    scored = []
+    for offer in catalog.values():
+        raw_tags = (offer["tags"] if "tags" in offer.keys() else "") or ""
+        tag_items = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        norm_tags = [_norm_tag_text(t) for t in tag_items]
+        extra_context = " ".join([
+            _norm_tag_text(offer["trip_type"] if "trip_type" in offer.keys() else ""),
+            _norm_tag_text(offer["destination"] if "destination" in offer.keys() else ""),
+            _norm_tag_text(offer["country"] if "country" in offer.keys() else ""),
+        ])
+
+        matched_display_tags = []
+        score = 0
+
+        for display_tag, n_tag in zip(tag_items, norm_tags):
+            tag_words = set(n_tag.split())
+            hit = False
+            if n_tag in norm_prompt or (prompt_tokens & tag_words):
+                hit = True
+                score += 2
+            if not hit:
+                for concept in matched_concepts:
+                    concept_words = set(_norm_tag_text(concept).split())
+                    if n_tag == _norm_tag_text(concept) or (concept_words & tag_words):
+                        hit = True
+                        score += 1
+                        break
+            if hit and display_tag not in matched_display_tags:
+                matched_display_tags.append(display_tag)
+
+        if score == 0 and (prompt_tokens & set(extra_context.split())):
+            score = 1
+            if tag_items:
+                matched_display_tags = tag_items[:2]
+
+        if score > 0:
+            tags_label = ", ".join(matched_display_tags[:4]) if matched_display_tags else (offer["trip_type"] if "trip_type" in offer.keys() else "oferta")
+            reason = f"Dopasowano na podstawie tagów: {tags_label}."
+            scored.append((score, offer["id"], offer, reason[:300]))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [(offer, reason) for _, _, offer, reason in scored[:MAX_RESULTS]]
